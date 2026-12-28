@@ -32,7 +32,55 @@ const draft = ref<GammaProfile | null>(null);
 const busy = ref(false);
 const error = ref('');
 const shortcutHint = ref('');
+const DEFAULT_PROFILE_IDS = new Set(['default-neutral', 'default-night']);
 const editingSaved = computed(() => status.value.profiles.some((profile) => profile.id === draft.value?.id));
+const isDefaultProfile = computed(() => Boolean(draft.value && DEFAULT_PROFILE_IDS.has(draft.value.id)));
+const isSingleKeyShortcut = computed(() => Boolean(draft.value?.shortcut) && !draft.value!.shortcut.includes('+'));
+
+const SHORTCUT_KEY_MAP: Record<string, string> = {
+  NumpadMultiply: 'NumpadMultiply',
+  NumpadAdd: 'NumpadAdd',
+  NumpadSubtract: 'NumpadSubtract',
+  NumpadDecimal: 'NumpadDecimal',
+  NumpadDivide: 'NumpadDivide',
+  NumpadEnter: 'Enter',
+  Insert: 'Insert',
+  Delete: 'Delete',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'PageUp',
+  PageDown: 'PageDown',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+  Space: 'Space',
+  Enter: 'Enter',
+  Backspace: 'Backspace',
+  Escape: 'Escape',
+  Pause: 'Pause',
+  ScrollLock: 'ScrollLock',
+  CapsLock: 'CapsLock',
+  PrintScreen: 'PrintScreen',
+  Backquote: 'Backquote',
+  Minus: 'Minus',
+  Equal: 'Equal',
+  BracketLeft: 'BracketLeft',
+  BracketRight: 'BracketRight',
+  Backslash: 'Backslash',
+  Semicolon: 'Semicolon',
+  Quote: 'Quote',
+  Comma: 'Comma',
+  Period: 'Period',
+  Slash: 'Slash',
+};
+
+function mapShortcutKey(code: string): string {
+  if (/^(Key[A-Z]|Digit[0-9])$/.test(code)) return code.slice(-1);
+  if (/^Numpad[0-9]$/.test(code)) return `Num${code.slice(-1)}`;
+  if (/^F([1-9]|1[0-2])$/.test(code)) return code;
+  return SHORTCUT_KEY_MAP[code] ?? '';
+}
 
 async function request(action: GammaAction): Promise<boolean> {
   if (busy.value) return false;
@@ -76,11 +124,9 @@ function recordShortcut(event: KeyboardEvent) {
   const modifiers = [
     event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Win',
   ].filter(Boolean);
-  const key = /^(Key[A-Z]|Digit[0-9])$/.test(event.code)
-    ? event.code.slice(-1)
-    : /^(F[1-9]|F10|F11)$/.test(event.code) ? event.code : '';
-  if (!modifiers.length || !key) {
-    shortcutHint.value = '请同时按下修饰键和字母、数字或 F1–F11';
+  const key = mapShortcutKey(event.code);
+  if (!key) {
+    shortcutHint.value = '暂不支持该按键，请换用字母、数字、小键盘、F1–F12、方向键或常用功能/符号键';
     return;
   }
   shortcutHint.value = '';
@@ -101,7 +147,7 @@ async function save() {
 
 async function remove() {
   const profile = draft.value;
-  if (!profile) return;
+  if (!profile || DEFAULT_PROFILE_IDS.has(profile.id)) return;
   try {
     await ElMessageBox.confirm(`删除「${profile.name}」及其快捷键？`, '删除 Gamma 配置', {
       confirmButtonText: '删除',
@@ -184,18 +230,28 @@ onUnmounted(() => {
             <input
               class="shortcut-input"
               :value="draft.shortcut"
-              placeholder="点击后按下组合键"
+              placeholder="点击后按下任意按键或组合键"
               readonly
               aria-label="录入全局快捷键"
               @keydown="recordShortcut"
             />
             <el-button :disabled="!draft.shortcut" @click="draft.shortcut = ''; shortcutHint = ''">清除</el-button>
           </div>
+          <p v-if="isSingleKeyShortcut" class="shortcut-warning">
+            单键热键会在软件运行时全局拦截该按键，打字或游戏时可能受影响（建议使用 F 键或功能键）
+          </p>
         </el-form-item>
         <div class="gamma-actions">
           <el-button type="primary" native-type="submit" :disabled="busy || !draft.name.trim() || !draft.monitorId">保存</el-button>
           <el-button v-if="editingSaved" :disabled="busy" @click="request({ type: 'apply', id: draft.id })">应用已保存配置</el-button>
-          <el-button v-if="editingSaved" :disabled="busy" text type="danger" @click="remove">删除</el-button>
+          <el-button
+            v-if="editingSaved"
+            :disabled="busy || isDefaultProfile"
+            :title="isDefaultProfile ? '默认配置不允许删除' : undefined"
+            text
+            type="danger"
+            @click="remove"
+          >删除</el-button>
         </div>
       </el-form>
     </div>
@@ -234,6 +290,7 @@ onUnmounted(() => {
   border: 1px solid var(--tarkov-border);
   border-radius: var(--tarkov-radius);
 }
+.shortcut-warning { margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: var(--tarkov-gold); }
 .gamma-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .gamma-actions :deep(.el-button) { margin: 0; }
 </style>

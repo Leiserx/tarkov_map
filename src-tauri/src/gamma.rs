@@ -285,6 +285,7 @@ mod windows {
         }
 
         fn save(&mut self, path: &Path, profiles: Vec<GammaProfile>) -> Result<(), String> {
+            ensure_defaults_preserved(&self.profiles, &profiles)?;
             let additions = self.prepare_bindings(&profiles)?;
             if let Err(error) = persist(path, &profiles) {
                 for id in additions.into_values() {
@@ -368,6 +369,24 @@ mod windows {
                 Err(errors.join("\n"))
             }
         }
+    }
+
+    const DEFAULT_PROFILE_IDS: [&str; 2] = ["default-neutral", "default-night"];
+
+    fn is_default_profile(id: &str) -> bool {
+        DEFAULT_PROFILE_IDS.contains(&id)
+    }
+
+    fn ensure_defaults_preserved(
+        existing: &[GammaProfile],
+        next: &[GammaProfile],
+    ) -> Result<(), String> {
+        if existing.iter().any(|profile| {
+            is_default_profile(&profile.id) && !next.iter().any(|item| item.id == profile.id)
+        }) {
+            return Err("默认配置不允许删除".into());
+        }
+        Ok(())
     }
 
     fn default_profiles(monitor_id: &str) -> Vec<GammaProfile> {
@@ -460,32 +479,85 @@ mod windows {
         if value.is_empty() {
             return Ok(None);
         }
-        let invalid = || format!("无效快捷键 {value}。请按修饰键加字母、数字或 F1–F11");
-        let (modifiers, key) = value.rsplit_once('+').ok_or_else(invalid)?;
-        let mut flags = 0;
-        for part in modifiers.split('+') {
-            let flag = match part {
-                "Ctrl" => MOD_CONTROL,
-                "Alt" => MOD_ALT,
-                "Shift" => MOD_SHIFT,
-                "Win" => MOD_WIN,
-                _ => return Err(invalid()),
-            };
-            if flags & flag != 0 {
-                return Err(invalid());
+        let invalid = || {
+            format!("无效快捷键 {value}。请输入任意支持的单键或修饰键组合（如 F8、Home、Ctrl+Alt+G）")
+        };
+        let (flags, key) = match value.rsplit_once('+') {
+            Some((modifiers, key)) => {
+                let mut flags = 0;
+                for part in modifiers.split('+') {
+                    let flag = match part {
+                        "Ctrl" => MOD_CONTROL,
+                        "Alt" => MOD_ALT,
+                        "Shift" => MOD_SHIFT,
+                        "Win" => MOD_WIN,
+                        _ => return Err(invalid()),
+                    };
+                    if flags & flag != 0 {
+                        return Err(invalid());
+                    }
+                    flags |= flag;
+                }
+                (flags, key)
             }
-            flags |= flag;
-        }
+            None => (0, value),
+        };
         let vk = match key.as_bytes() {
             [byte @ (b'A'..=b'Z' | b'0'..=b'9')] => u32::from(*byte),
-            _ => {
-                let number = key
-                    .strip_prefix('F')
-                    .and_then(|n| n.parse::<u32>().ok())
-                    .filter(|n| (1..=11).contains(n))
-                    .ok_or_else(invalid)?;
-                0x70 + number - 1
-            }
+            _ => match key {
+                "Num0" => 0x60,
+                "Num1" => 0x61,
+                "Num2" => 0x62,
+                "Num3" => 0x63,
+                "Num4" => 0x64,
+                "Num5" => 0x65,
+                "Num6" => 0x66,
+                "Num7" => 0x67,
+                "Num8" => 0x68,
+                "Num9" => 0x69,
+                "NumpadMultiply" => 0x6a,
+                "NumpadAdd" => 0x6b,
+                "NumpadSubtract" => 0x6d,
+                "NumpadDecimal" => 0x6e,
+                "NumpadDivide" => 0x6f,
+                "Insert" => 0x2d,
+                "Delete" => 0x2e,
+                "Home" => 0x24,
+                "End" => 0x23,
+                "PageUp" => 0x21,
+                "PageDown" => 0x22,
+                "Up" => 0x26,
+                "Down" => 0x28,
+                "Left" => 0x25,
+                "Right" => 0x27,
+                "Space" => 0x20,
+                "Enter" => 0x0d,
+                "Backspace" => 0x08,
+                "Escape" => 0x1b,
+                "Pause" => 0x13,
+                "ScrollLock" => 0x91,
+                "CapsLock" => 0x14,
+                "PrintScreen" => 0x2c,
+                "Backquote" => 0xc0,
+                "Minus" => 0xbd,
+                "Equal" => 0xbb,
+                "BracketLeft" => 0xdb,
+                "BracketRight" => 0xdd,
+                "Backslash" => 0xdc,
+                "Semicolon" => 0xba,
+                "Quote" => 0xde,
+                "Comma" => 0xbc,
+                "Period" => 0xbe,
+                "Slash" => 0xbf,
+                _ => {
+                    let number = key
+                        .strip_prefix('F')
+                        .and_then(|n| n.parse::<u32>().ok())
+                        .filter(|n| (1..=12).contains(n))
+                        .ok_or_else(invalid)?;
+                    0x70 + number - 1
+                }
+            },
         };
         Ok(Some((flags, vk)))
     }
@@ -659,8 +731,20 @@ mod windows {
             };
             assert_eq!(parse_shortcut("Ctrl+2"), Ok(Some((MOD_CONTROL, 0x32))));
             assert_eq!(parse_shortcut("Alt+F11"), Ok(Some((MOD_ALT, 0x7a))));
-            assert!(parse_shortcut("Ctrl+F12").is_err());
+            assert_eq!(parse_shortcut("Ctrl+F12"), Ok(Some((MOD_CONTROL, 0x7b))));
+            assert_eq!(parse_shortcut("F8"), Ok(Some((0, 0x77))));
+            assert_eq!(parse_shortcut("F12"), Ok(Some((0, 0x7b))));
+            assert_eq!(parse_shortcut("Home"), Ok(Some((0, 0x24))));
+            assert_eq!(parse_shortcut("K"), Ok(Some((0, 0x4b))));
+            assert_eq!(parse_shortcut("Num1"), Ok(Some((0, 0x61))));
+            assert_eq!(parse_shortcut("NumpadAdd"), Ok(Some((0, 0x6b))));
+            assert_eq!(parse_shortcut("Backquote"), Ok(Some((0, 0xc0))));
+            assert_eq!(parse_shortcut("Space"), Ok(Some((0, 0x20))));
+            assert!(parse_shortcut("Ctrl+Unknown").is_err());
+            assert!(parse_shortcut("Ctrl+Ctrl+A").is_err());
+            assert!(parse_shortcut("BadKey").is_err());
             assert!(validate(&[profile("a", "Ctrl+Alt+F3"), profile("b", "Alt+Ctrl+F3")]).is_err());
+            assert!(validate(&[profile("a", "F8"), profile("b", "F8")]).is_err());
         }
 
         #[test]
@@ -717,6 +801,11 @@ mod windows {
             assert!(presets
                 .iter()
                 .all(|preset| preset.monitor_id == "DISPLAY2" && preset.shortcut.is_empty()));
+            assert!(is_default_profile("default-neutral"));
+            assert!(is_default_profile("default-night"));
+            assert!(!is_default_profile("custom-1"));
+            assert!(ensure_defaults_preserved(&presets, &presets[1..]).is_err());
+            assert!(ensure_defaults_preserved(&presets, &presets).is_ok());
         }
     }
 }
