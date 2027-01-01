@@ -45,6 +45,28 @@ export interface MapPointsData {
   transits: MapTransitItem[];
 }
 
+export type MapDataMode = 'regular' | 'pvp-season';
+
+export interface MapPointsCache {
+  updatedAt: number;
+  source: string;
+  gameMode: string;
+  points: Record<string, MapPointsData>;
+  warnings?: string[];
+}
+
+export interface MapPointsCaches {
+  regular: MapPointsCache | null;
+  pvpSeason: MapPointsCache | null;
+}
+
+export interface MapObjectivesCache {
+  updatedAt: number;
+  source: string;
+  objectives: Record<string, MapObjectiveEntry[]>;
+  warnings?: string[];
+}
+
 export interface MapObjectiveLocation {
   id: string;
   title: string;
@@ -97,6 +119,8 @@ export interface AppSettings {
   lastServerAddr: string;
   lanShareEnabled: boolean;
   lanSharePort: number;
+  mapDataProxy: string;
+  mapDataGameMode: string;
   screenshotDir: string;
   logsDir: string;
   autoDeleteScreenshot: boolean;

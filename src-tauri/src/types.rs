@@ -12,6 +12,10 @@ fn default_lan_port() -> u16 {
     18765
 }
 
+fn default_map_data_game_mode() -> String {
+    "regular".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -23,6 +27,10 @@ pub struct AppSettings {
     pub lan_share_enabled: bool,
     #[serde(default = "default_lan_port")]
     pub lan_share_port: u16,
+    #[serde(default)]
+    pub map_data_proxy: String,
+    #[serde(default = "default_map_data_game_mode")]
+    pub map_data_game_mode: String,
     pub screenshot_dir: String,
     pub logs_dir: String,
     pub auto_delete_screenshot: bool,
@@ -40,6 +48,8 @@ impl Default for AppSettings {
             last_server_addr: default_server_addr(),
             lan_share_enabled: false,
             lan_share_port: default_lan_port(),
+            map_data_proxy: String::new(),
+            map_data_game_mode: default_map_data_game_mode(),
             screenshot_dir: String::new(),
             logs_dir: String::new(),
             auto_delete_screenshot: false,

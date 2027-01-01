@@ -1,6 +1,8 @@
 mod config;
 mod gamma;
 mod lan_server;
+mod map_data;
+mod objectives_data;
 mod p2p;
 mod parser;
 mod server_client;
@@ -16,6 +18,14 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::config::{detect_default_paths as detect_paths_impl, load_settings, save_settings_to_disk};
 use crate::gamma::GammaTool;
 use crate::lan_server::{LanServerManager, LanSnapshot};
+use crate::map_data::{
+    load_map_points_caches, reset_map_points_cache as reset_map_points_cache_impl,
+    sync_map_points_from_tarkov_dev, MapPointsCache, MapPointsCaches, MapPointsData,
+};
+use crate::objectives_data::{
+    load_objectives_cache, reset_objectives_cache as reset_objectives_cache_impl,
+    sync_objectives_from_eftarkov as sync_objectives_impl, MapObjectiveEntry, MapObjectivesCache,
+};
 use crate::p2p::P2pManager;
 use crate::server_client::{ServerClientManager, ServerConnectionStatus};
 use crate::types::{AppSettings, DetectedPaths, LanServerStatus, TeamRoomState, WatcherStatus};
@@ -202,6 +212,45 @@ fn update_lan_snapshot(lan: State<'_, LanServerManager>, snapshot: LanSnapshot) 
     lan.update_snapshot(snapshot);
 }
 
+#[tauri::command]
+fn get_map_points_caches(app: AppHandle) -> MapPointsCaches {
+    load_map_points_caches(&app)
+}
+
+#[tauri::command]
+async fn sync_map_points(
+    app: AppHandle,
+    game_mode: String,
+    proxy_url: Option<String>,
+    fallback_labyrinth: Option<MapPointsData>,
+) -> Result<MapPointsCache, String> {
+    sync_map_points_from_tarkov_dev(&app, game_mode, proxy_url, fallback_labyrinth).await
+}
+
+#[tauri::command]
+fn reset_map_points_cache(app: AppHandle, game_mode: String) -> Result<(), String> {
+    reset_map_points_cache_impl(&app, &game_mode)
+}
+
+#[tauri::command]
+fn get_objectives_cache(app: AppHandle) -> Option<MapObjectivesCache> {
+    load_objectives_cache(&app)
+}
+
+#[tauri::command]
+async fn sync_objectives_from_eftarkov(
+    app: AppHandle,
+    proxy_url: Option<String>,
+    existing: std::collections::BTreeMap<String, Vec<MapObjectiveEntry>>,
+) -> Result<MapObjectivesCache, String> {
+    sync_objectives_impl(&app, proxy_url, existing).await
+}
+
+#[tauri::command]
+fn reset_objectives_cache(app: AppHandle) -> Result<(), String> {
+    reset_objectives_cache_impl(&app)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -270,7 +319,13 @@ pub fn run() {
             server_join_room,
             get_lan_status,
             gamma::gamma_tool,
-            update_lan_snapshot
+            update_lan_snapshot,
+            get_map_points_caches,
+            sync_map_points,
+            reset_map_points_cache,
+            get_objectives_cache,
+            sync_objectives_from_eftarkov,
+            reset_objectives_cache
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
