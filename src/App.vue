@@ -15,8 +15,10 @@ import mapObjectives from '@/data/map-objectives.json';
 import mapPointsJson from '@/data/map-points.json';
 import mapPointsSeasonJson from '@/data/map-points-season.json';
 import reserveObjectives from '@/data/reserve-objectives.json';
+import builtInTaskPrereqs from '@/data/task-prereqs.json';
 import type {
   AppSettings,
+  InferredQuestItem,
   LanServerStatus,
   LanSnapshot,
   MapDataMode,
@@ -26,7 +28,10 @@ import type {
   MapPointsCache,
   MapPointsCaches,
   MapPointsData,
+  QuestProgressMode,
+  QuestProgressStore,
   ScreenshotCoord,
+  SeasonAndPrereqsPayload,
   ServerConnectionStatus,
   ServerRoomSummary,
   TeamMemberInfo,
@@ -43,6 +48,10 @@ const teamModalVisible = ref(false);
 const teamLoading = ref(false);
 const namePromptVisible = ref(false);
 const nameInput = ref('');
+const progressPromptKey = 'tkfmap.questProgress.promptDismissed';
+const progressPromptVisible = ref(false);
+const progressPromptMode = ref<QuestProgressMode>('pvps');
+const progressSyncingPrompt = ref(false);
 const showLabels = ref(true);
 const showPoints = ref(true);
 const showPmcExtractsKey = 'tkfmap.extracts.showPmc';
@@ -156,7 +165,73 @@ const syncingObjectives = ref(false);
 const objectivesByMap = computed<Record<string, MapObjectiveEntry[]>>(
   () => objectivesCache.value?.objectives ?? builtInObjectivesByMap
 );
-const objectiveEntries = computed(() => objectivesByMap.value[currentMap.value.id] ?? []);
+const objectiveEntries = computed(() => {
+  const mapList = objectivesByMap.value[currentMap.value.id] ?? [];
+  const globalList = objectivesByMap.value.__global__ ?? [];
+  if (!globalList.length) return mapList;
+  const seen = new Set(mapList.map((e) => e.id));
+  return [...mapList, ...globalList.filter((e) => !seen.has(e.id))];
+});
+
+const questProgress = ref<QuestProgressStore | null>(null);
+const taskPrereqs = ref<Record<string, string[]>>(builtInTaskPrereqs as Record<string, string[]>);
+const syncingPrereqs = ref(false);
+const activeProgressMode = computed<QuestProgressMode>(
+  () => questProgress.value?.activeMode ?? 'pvps'
+);
+const currentModeProgress = computed(() => questProgress.value?.modes?.[activeProgressMode.value]);
+
+const completedTaskIds = computed<Set<string>>(() => {
+  const mp = currentModeProgress.value;
+  if (!mp) return new Set();
+  const set = new Set<string>([...mp.autoCompleted, ...mp.manualCompleted]);
+  for (const id of mp.manualUncompleted) set.delete(id);
+  return set;
+});
+
+const allTaskNames = computed<Map<string, string>>(() => {
+  const map = new Map<string, string>();
+  for (const list of Object.values(objectivesByMap.value)) {
+    for (const entry of list) {
+      if (!map.has(entry.id)) map.set(entry.id, entry.name);
+    }
+  }
+  return map;
+});
+
+// 基于任务链反向推断当前地图上可能已完成的前置任务（仅 status === ["complete"]）
+const inferredCurrentMapItems = computed<InferredQuestItem[]>(() => {
+  const mp = currentModeProgress.value;
+  if (!mp) return [];
+  const completed = completedTaskIds.value;
+  const dismissed = new Set(mp.dismissedInferred);
+  const manualUncomp = new Set(mp.manualUncompleted);
+  const seeds = new Set([...completed, ...mp.autoAccepted]);
+  const inferred = new Map<string, string>();
+  const queue = [...seeds];
+
+  while (queue.length) {
+    const id = queue.pop()!;
+    const reqs = taskPrereqs.value[id];
+    if (!reqs) continue;
+    const fromName = allTaskNames.value.get(id) ?? id;
+    for (const pid of reqs) {
+      if (completed.has(pid) || manualUncomp.has(pid) || inferred.has(pid)) continue;
+      inferred.set(pid, fromName);
+      queue.push(pid);
+    }
+  }
+
+  const out: InferredQuestItem[] = [];
+  for (const entry of objectiveEntries.value) {
+    if (entry.kind !== 'task') continue;
+    const fromName = inferred.get(entry.id);
+    if (fromName && !dismissed.has(entry.id)) {
+      out.push({ id: entry.id, name: entry.name, fromName });
+    }
+  }
+  return out;
+});
 const selectedObjectives = ref<MapObjectiveLocation[] | null>([]);
 const focusedObjectives = ref<MapObjectiveLocation[] | null>(null);
 const detailEntry = ref<MapObjectiveEntry | null>(null);
@@ -349,13 +424,15 @@ async function handleSyncObjectives(payload: { proxyUrl: string }) {
     }
     let tasks = 0;
     let stories = 0;
+    let events = 0;
     for (const list of Object.values(cache.objectives)) {
       for (const entry of list) {
         if (entry.kind === 'story') stories++;
+        else if (entry.kind === 'event') events++;
         else tasks++;
       }
     }
-    ElMessage.success(`已从 eftarkov.com 更新 ${tasks} 个任务、${stories} 个剧情`);
+    ElMessage.success(`已从 eftarkov.com 更新 ${tasks} 个任务、${stories} 个剧情、${events} 个活动`);
   } catch (err) {
     ElMessage.error(`拉取任务数据失败：${String(err)}`);
   } finally {
@@ -371,6 +448,98 @@ async function handleResetObjectives() {
     ElMessage.success('已恢复内置默认任务与剧情数据');
   } catch (err) {
     ElMessage.error(`恢复内置任务失败：${String(err)}`);
+  }
+}
+
+async function handleProgressModeChange(mode: QuestProgressMode) {
+  if (!isTauri) return;
+  try {
+    questProgress.value = await invoke<QuestProgressStore>('set_quest_progress_mode', { mode });
+  } catch (err) {
+    ElMessage.error(`切换进度模式失败：${String(err)}`);
+  }
+}
+
+async function handleToggleQuestCompleted(taskId: string, completed: boolean) {
+  if (!isTauri) return;
+  try {
+    questProgress.value = await invoke<QuestProgressStore>('toggle_manual_quest_completed', {
+      mode: activeProgressMode.value,
+      taskId,
+      completed,
+    });
+  } catch (err) {
+    ElMessage.error(`更新任务状态失败：${String(err)}`);
+  }
+}
+
+async function handleConfirmInferred(taskIds: string[]) {
+  if (!isTauri || !taskIds.length) return;
+  try {
+    questProgress.value = await invoke<QuestProgressStore>('confirm_inferred_quests', {
+      mode: activeProgressMode.value,
+      taskIds,
+    });
+    ElMessage.success(`已将 ${taskIds.length} 个前置任务标记为已完成`);
+  } catch (err) {
+    ElMessage.error(`确认前置任务失败：${String(err)}`);
+  }
+}
+
+async function handleDismissInferred(taskIds: string[]) {
+  if (!isTauri || !taskIds.length) return;
+  try {
+    questProgress.value = await invoke<QuestProgressStore>('dismiss_inferred_quests', {
+      mode: activeProgressMode.value,
+      taskIds,
+    });
+  } catch (err) {
+    ElMessage.error(`忽略推荐失败：${String(err)}`);
+  }
+}
+
+async function handleScanQuestLogs(logsDir: string) {
+  if (!isTauri) return;
+  const mode = activeProgressMode.value;
+  try {
+    questProgress.value = await invoke<QuestProgressStore>('scan_quest_logs', { logsDir, mode });
+    const mp = questProgress.value.modes[mode];
+    ElMessage.success(
+      `已仅同步 ${mode.toUpperCase()} 日志进度：${mp?.autoCompleted.length ?? 0} 完成 / ${mp?.autoAccepted.length ?? 0} 接取`
+    );
+  } catch (err) {
+    ElMessage.error(`扫描历史日志失败：${String(err)}`);
+  }
+}
+
+async function handleSyncSeasonPrereqs(payload: { proxyUrl: string }) {
+  if (!isTauri) return;
+  syncingPrereqs.value = true;
+  try {
+    const trimmedProxy = payload.proxyUrl.trim();
+    const res = await invoke<SeasonAndPrereqsPayload>('sync_season_and_prereqs', {
+      proxyUrl: trimmedProxy || null,
+    });
+    taskPrereqs.value = res.prereqs;
+    questProgress.value = res.store;
+    if (trimmedProxy !== settings.value.mapDataProxy) {
+      await persistSettings({ ...settings.value, mapDataProxy: trimmedProxy });
+    }
+    ElMessage.success(`已同步赛季信息与 ${Object.keys(res.prereqs).length} 条任务前置依赖`);
+  } catch (err) {
+    ElMessage.error(`同步任务链失败：${String(err)}`);
+  } finally {
+    syncingPrereqs.value = false;
+  }
+}
+
+async function handleResetQuestProgress(mode: QuestProgressMode) {
+  if (!isTauri) return;
+  try {
+    questProgress.value = await invoke<QuestProgressStore>('reset_quest_progress', { mode });
+    ElMessage.success(`已清空 ${mode.toUpperCase()} 任务进度`);
+  } catch (err) {
+    ElMessage.error(`清空进度失败：${String(err)}`);
   }
 }
 
@@ -515,6 +684,9 @@ useTauriEvents({
   onLanStatusChanged(payload) {
     lanStatus.value = payload;
   },
+  onQuestProgressUpdated(payload) {
+    questProgress.value = payload;
+  },
 });
 
 let lanWs: WebSocket | null = null;
@@ -566,9 +738,13 @@ onMounted(async () => {
     lanStatus.value = await invoke<LanServerStatus>('get_lan_status');
     mapPointsCaches.value = await invoke<MapPointsCaches>('get_map_points_caches');
     objectivesCache.value = await invoke<MapObjectivesCache | null>('get_objectives_cache');
+    questProgress.value = await invoke<QuestProgressStore>('get_quest_progress');
+    progressPromptMode.value = questProgress.value.activeMode ?? 'pvps';
     pushLanSnapshot();
     if (!settings.value.playerName?.trim()) {
       namePromptVisible.value = true;
+    } else {
+      maybePromptProgressSync();
     }
   } catch (err) {
     ElMessage.error(`初始化状态失败: ${String(err)}`);
@@ -583,6 +759,50 @@ onUnmounted(() => {
   lanWs?.close();
 });
 
+function maybePromptProgressSync() {
+  if (!isTauri) return;
+  if (!settings.value.logsDir?.trim()) return;
+  if (questProgress.value && questProgress.value.lastScannedAt > 0) return;
+  try {
+    if (localStorage.getItem(progressPromptKey) === 'true') return;
+  } catch {
+    // Continue showing prompt if storage is unavailable.
+  }
+  progressPromptVisible.value = true;
+}
+
+function dismissProgressPrompt() {
+  progressPromptVisible.value = false;
+  try {
+    localStorage.setItem(progressPromptKey, 'true');
+  } catch {
+    // Ignore storage error.
+  }
+}
+
+async function confirmProgressPrompt() {
+  if (!isTauri) return;
+  progressSyncingPrompt.value = true;
+  try {
+    await invoke<QuestProgressStore>('set_quest_progress_mode', {
+      mode: progressPromptMode.value,
+    });
+    questProgress.value = await invoke<QuestProgressStore>('scan_quest_logs', {
+      logsDir: settings.value.logsDir,
+      mode: progressPromptMode.value,
+    });
+    const mp = questProgress.value.modes[progressPromptMode.value];
+    ElMessage.success(
+      `已仅同步 ${progressPromptMode.value.toUpperCase()} 进度：${mp?.autoCompleted.length ?? 0} 完成 / ${mp?.autoAccepted.length ?? 0} 接取`
+    );
+    dismissProgressPrompt();
+  } catch (err) {
+    ElMessage.error(`同步本地任务进度失败：${String(err)}`);
+  } finally {
+    progressSyncingPrompt.value = false;
+  }
+}
+
 async function submitInitialName() {
   const trimmed = nameInput.value.trim();
   if (!trimmed) {
@@ -591,6 +811,7 @@ async function submitInitialName() {
   }
   await persistSettings({ ...settings.value, playerName: trimmed });
   namePromptVisible.value = false;
+  maybePromptProgressSync();
 }
 </script>
 
@@ -600,12 +821,6 @@ async function submitInitialName() {
       :maps="TARKOV_MAPS"
       :selected-map-id="settings.lastSelectedMapId"
       :auto-switch-map-by-log="settings.autoSwitchMapByLog"
-      :auto-center-on-coord="settings.autoCenterOnCoord"
-      :show-labels="showLabels"
-      :show-points="showPoints"
-      :show-pmc-extracts="showPmcExtracts"
-      :show-scav-extracts="showScavExtracts"
-      :latest-coord="latestCoord"
       :watcher-status="watcherStatus"
       :screenshot-dir="settings.screenshotDir"
       :team-state="teamState"
@@ -613,11 +828,6 @@ async function submitInitialName() {
       :lan-connected="lanBrowserConnected"
       @update:selected-map-id="handleMapSelect"
       @update:auto-switch-map-by-log="handleAutoSwitchToggle"
-      @update:auto-center-on-coord="handleAutoCenterToggle"
-      @update:show-labels="showLabels = $event"
-      @update:show-points="showPoints = $event"
-      @update:show-pmc-extracts="showPmcExtracts = $event"
-      @update:show-scav-extracts="showScavExtracts = $event"
       @open-settings="settingsVisible = true"
       @open-gamma="gammaVisible = true"
       @open-team="teamModalVisible = true"
@@ -628,9 +838,17 @@ async function submitInitialName() {
         v-if="currentMap.id in objectivesByMap"
         :key="currentMap.id"
         v-model:collapsed="objectivesCollapsed"
+        :map-id="currentMap.id"
         :entries="objectiveEntries"
+        :progress-mode="activeProgressMode"
+        :completed-ids="completedTaskIds"
+        :inferred-items="inferredCurrentMapItems"
         @select="updateObjectives"
         @details="openObjectiveDetails"
+        @update:progress-mode="handleProgressModeChange"
+        @toggle-completed="handleToggleQuestCompleted"
+        @confirm-inferred="handleConfirmInferred"
+        @dismiss-inferred="handleDismissInferred"
       />
       <MapCanvas
         ref="canvasRef"
@@ -649,6 +867,9 @@ async function submitInitialName() {
         :objective-locations="visibleObjectives"
         :objective-names="objectiveNameByLocationId"
         :focused-objectives="focusedObjectives"
+        @update:auto-center="handleAutoCenterToggle"
+        @update:show-labels="showLabels = $event"
+        @update:show-points="showPoints = $event"
         @update:show-pmc-extracts="showPmcExtracts = $event"
         @update:show-scav-extracts="showScavExtracts = $event"
         @update:map-data-mode="handleMapDataModeChange"
@@ -677,11 +898,17 @@ async function submitInitialName() {
       :objectives-cache="objectivesCache"
       :active-objectives="objectivesByMap"
       :syncing-objectives="syncingObjectives"
+      :quest-progress="questProgress"
+      :syncing-prereqs="syncingPrereqs"
       @save="persistSettings"
       @sync-map-data="handleSyncMapData"
       @reset-map-data="handleResetMapData"
       @sync-objectives="handleSyncObjectives"
       @reset-objectives="handleResetObjectives"
+      @scan-quest-logs="handleScanQuestLogs"
+      @sync-season-prereqs="handleSyncSeasonPrereqs"
+      @reset-quest-progress="handleResetQuestProgress"
+      @update:progress-mode="handleProgressModeChange"
     />
 
     <TeamModal
@@ -701,6 +928,34 @@ async function submitInitialName() {
       @server-create-room="handleServerCreateRoom"
       @server-join-room="handleServerJoinRoom"
     />
+
+    <el-dialog
+      v-if="isTauri"
+      v-model="progressPromptVisible"
+      title="同步本地任务进度"
+      width="430px"
+      :close-on-click-modal="false"
+    >
+      <p class="prompt-desc">
+        检测到尚未读取过本地游戏日志中的任务进度。是否立即扫描 <code>{{ settings.logsDir }}</code> 并自动隐藏已完成任务？
+      </p>
+      <div class="progress-prompt-modes">
+        <el-radio-group v-model="progressPromptMode">
+          <el-radio-button value="pvp">PVP 永久服</el-radio-button>
+          <el-radio-button value="pve">PVE 模式</el-radio-button>
+          <el-radio-button value="pvps">PVPS 赛季服</el-radio-button>
+        </el-radio-group>
+      </div>
+      <p class="prompt-hint">
+        将按日志域名自动隔离三种模式，并过滤 PVPS 上赛季旧记录；后续也可在「设置 → 任务进度」随时重扫或切换。
+      </p>
+      <template #footer>
+        <el-button :disabled="progressSyncingPrompt" @click="dismissProgressPrompt">暂不同步</el-button>
+        <el-button type="primary" :loading="progressSyncingPrompt" @click="confirmProgressPrompt">
+          立即同步
+        </el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog
       v-if="isTauri"
@@ -747,6 +1002,25 @@ async function submitInitialName() {
 .prompt-desc {
   margin: 0 0 12px;
   font-size: 13px;
+  color: var(--tarkov-text-muted);
+}
+
+.prompt-desc code {
+  color: var(--tarkov-gold);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.progress-prompt-modes {
+  display: flex;
+  justify-content: center;
+  margin: 14px 0 12px;
+}
+
+.prompt-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--tarkov-text-muted);
 }
 </style>

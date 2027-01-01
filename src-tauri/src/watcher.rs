@@ -3,17 +3,23 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 use crate::parser::{parse_log_line_for_map, parse_screenshot_filename};
+use crate::quest_progress::{
+    apply_events_to_store, detect_session_mode_in_dir, find_latest_push_notification_log,
+    load_quest_progress, parse_push_notification_events, save_quest_progress,
+};
 use crate::types::{AppSettings, WatcherErrorPayload, WatcherStatus};
 
 pub struct WatcherManager {
     screenshot_watcher: Option<RecommendedWatcher>,
     log_watcher: Option<RecommendedWatcher>,
+    log_poll_stop: Option<Arc<AtomicBool>>,
     pub status: WatcherStatus,
     pub settings: AppSettings,
 }
@@ -23,15 +29,19 @@ impl WatcherManager {
         Self {
             screenshot_watcher: None,
             log_watcher: None,
+            log_poll_stop: None,
             status: WatcherStatus::default(),
             settings: initial_settings,
         }
     }
 
     pub fn restart(&mut self, app: &AppHandle, new_settings: AppSettings) -> WatcherStatus {
-        // 先释放旧监听器
+        // 先释放旧监听器并停止旧轮询线程
         self.screenshot_watcher = None;
         self.log_watcher = None;
+        if let Some(stop) = self.log_poll_stop.take() {
+            stop.store(true, Ordering::SeqCst);
+        }
         self.settings = new_settings.clone();
         self.status = WatcherStatus::default();
 
@@ -126,7 +136,20 @@ impl WatcherManager {
 
         let app_handle = app.clone();
         let offsets: Arc<Mutex<HashMap<PathBuf, u64>>> = Arc::new(Mutex::new(HashMap::new()));
+        let last_emitted: Arc<Mutex<Option<(String, Instant)>>> = Arc::new(Mutex::new(None));
 
+        // 预先将已有 application 日志偏移定位到文件末尾，避免启动时回放历史战局；
+        // 后续新建的 application 日志将从 0 字节完整读取，避免事件合并漏掉进图行。
+        if let Ok(mut offset_map) = offsets.lock() {
+            for p in collect_application_logs(&dir_path) {
+                if let Ok(meta) = fs::metadata(&p) {
+                    offset_map.insert(p, meta.len());
+                }
+            }
+        }
+
+        let offsets_watch = Arc::clone(&offsets);
+        let last_emitted_watch = Arc::clone(&last_emitted);
         let watcher_res = RecommendedWatcher::new(
             move |res: notify::Result<Event>| {
                 if let Ok(event) = res {
@@ -134,7 +157,7 @@ impl WatcherManager {
                         return;
                     }
                     for path in event.paths {
-                        handle_log_path(&app_handle, &path, &offsets);
+                        handle_log_path(&app_handle, &path, &offsets_watch, &last_emitted_watch);
                     }
                 }
             },
@@ -156,6 +179,48 @@ impl WatcherManager {
                 self.status.log_watching = false;
                 self.status.log_error = Some(format!("初始化日志监听器失败: {e}"));
             }
+        }
+
+        // Windows 下游戏长期打开日志文件追加写入时 ReadDirectoryChangesW 可能延迟派发 Modify，
+        // 补充 1.5s 轻量轮询最新 application 日志及 push-notifications 任务进度日志作为兜底。
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_worker = Arc::clone(&stop_flag);
+        let poll_app = app.clone();
+        let poll_dir = dir_path.clone();
+        let poll_offsets = Arc::clone(&offsets);
+        let poll_last = Arc::clone(&last_emitted);
+        let mut pn_offsets: HashMap<PathBuf, u64> = HashMap::new();
+        if let Some(latest_pn) = find_latest_push_notification_log(&dir_path) {
+            if let Ok(meta) = fs::metadata(&latest_pn) {
+                pn_offsets.insert(latest_pn, meta.len());
+            }
+        }
+        thread::spawn(move || {
+            while !stop_worker.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(1500));
+                if stop_worker.load(Ordering::SeqCst) {
+                    break;
+                }
+                if let Some(latest) = find_latest_application_log(&poll_dir) {
+                    handle_log_path(&poll_app, &latest, &poll_offsets, &poll_last);
+                }
+                if let Some(latest_pn) = find_latest_push_notification_log(&poll_dir) {
+                    handle_push_notification_path(&poll_app, &latest_pn, &mut pn_offsets);
+                }
+            }
+        });
+        self.log_poll_stop = Some(stop_flag);
+        self.status.log_watching = true;
+        if self.status.log_error.is_some() {
+            self.status.log_error = None;
+        }
+    }
+}
+
+impl Drop for WatcherManager {
+    fn drop(&mut self) {
+        if let Some(stop) = self.log_poll_stop.take() {
+            stop.store(true, Ordering::SeqCst);
         }
     }
 }
@@ -235,15 +300,49 @@ fn cleanup_excess_screenshots(dir: &Path, max_keep: usize) {
     }
 }
 
+fn is_application_log(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".log") && lower.contains("application")
+}
+
+fn collect_application_logs(root: &Path) -> Vec<PathBuf> {
+    let mut results = Vec::new();
+    let Ok(entries) = fs::read_dir(root) else {
+        return results;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            results.extend(collect_application_logs(&p));
+        } else if is_application_log(&p) {
+            results.push(p);
+        }
+    }
+    results
+}
+
+fn find_latest_application_log(root: &Path) -> Option<PathBuf> {
+    let logs = collect_application_logs(root);
+    logs.into_iter()
+        .filter_map(|p| {
+            let modified = fs::metadata(&p).ok()?.modified().ok()?;
+            Some((modified, p))
+        })
+        .max_by_key(|(m, _)| *m)
+        .map(|(_, p)| p)
+}
+
 fn handle_log_path(
     app: &AppHandle,
     path: &Path,
     offsets: &Arc<Mutex<HashMap<PathBuf, u64>>>,
+    last_emitted: &Arc<Mutex<Option<(String, Instant)>>>,
 ) {
-    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
-        return;
-    };
-    if !ext.eq_ignore_ascii_case("log") {
+    // 仅解析 *application*.log，过滤 output / push-notifications / backend 等大厅噪音日志
+    if !is_application_log(path) {
         return;
     }
 
@@ -257,14 +356,13 @@ fn handle_log_path(
         Err(_) => return,
     };
 
-    // 首次见到已有日志文件时，从文件末尾开始增量读取，避免回放历史记录
+    // 新出现的 application 日志从 0 字节完整读取；已记录文件按增量读取
     let start_pos = match offset_map.get(path) {
         Some(&pos) if pos <= file_len => pos,
         Some(_) => 0,
         None => {
-            let init_pos = file_len.saturating_sub(4096);
-            offset_map.insert(path.to_path_buf(), init_pos);
-            init_pos
+            offset_map.insert(path.to_path_buf(), 0);
+            0
         }
     };
 
@@ -289,10 +387,79 @@ fn handle_log_path(
         }
         bytes_read += n as u64;
         if let Some(detected) = parse_log_line_for_map(&line) {
-            let _ = app.emit("map-detected", detected);
+            let should_emit = if let Ok(mut guard) = last_emitted.lock() {
+                let now = Instant::now();
+                let dup = matches!(
+                    guard.as_ref(),
+                    Some((prev_map, prev_at))
+                        if prev_map == &detected.map_id && now.duration_since(*prev_at) < Duration::from_secs(30)
+                );
+                if dup {
+                    false
+                } else {
+                    *guard = Some((detected.map_id.clone(), now));
+                    true
+                }
+            } else {
+                true
+            };
+            if should_emit {
+                let _ = app.emit("map-detected", detected);
+            }
         }
         line.clear();
     }
 
     offset_map.insert(path.to_path_buf(), start_pos + bytes_read);
+}
+
+fn handle_push_notification_path(
+    app: &AppHandle,
+    path: &Path,
+    offsets: &mut HashMap<PathBuf, u64>,
+) {
+    let Ok(metadata) = fs::metadata(path) else {
+        return;
+    };
+    let file_len = metadata.len();
+    let start_pos = match offsets.get(path) {
+        Some(&pos) if pos <= file_len => pos,
+        Some(_) => 0,
+        None => 0,
+    };
+    if file_len <= start_pos {
+        return;
+    }
+
+    let Ok(mut file) = File::open(path) else {
+        return;
+    };
+    if file.seek(SeekFrom::Start(start_pos)).is_err() {
+        return;
+    }
+
+    let mut chunk = String::new();
+    let Ok(bytes_read) = std::io::Read::read_to_string(&mut file, &mut chunk) else {
+        return;
+    };
+    if bytes_read == 0 {
+        return;
+    }
+    offsets.insert(path.to_path_buf(), start_pos + bytes_read as u64);
+
+    let events = parse_push_notification_events(&chunk);
+    if events.is_empty() {
+        return;
+    }
+
+    let mode = path
+        .parent()
+        .map(detect_session_mode_in_dir)
+        .unwrap_or("pvp");
+    let mut store = load_quest_progress(app);
+    if apply_events_to_store(&mut store, mode, &events) {
+        if save_quest_progress(app, &store).is_ok() {
+            let _ = app.emit("quest-progress-updated", &store);
+        }
+    }
 }

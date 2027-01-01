@@ -1,3 +1,5 @@
+use futures_util::stream::{self, StreamExt};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -8,6 +10,157 @@ use tauri::{AppHandle, Manager};
 
 const OBJECTIVES_CACHE_FILE: &str = "map-objectives-cache.json";
 const EFTARKOV_BASE: &str = "https://www.eftarkov.com";
+pub const GLOBAL_OBJECTIVES_KEY: &str = "__global__";
+
+#[derive(Debug, Clone)]
+pub struct HomepageTask {
+    pub id: String,
+    pub name: String,
+    pub trader: Option<String>,
+    pub is_event: bool,
+    pub raw_maps: Vec<String>,
+    pub mapped_map_ids: Vec<String>,
+}
+
+fn map_zh_name_to_id(name: &str) -> Option<&'static str> {
+    match name.trim() {
+        "海关" => Some("customs"),
+        "森林" => Some("woods"),
+        "立交桥" => Some("interchange"),
+        "海岸线" => Some("shoreline"),
+        "塔科夫街区" | "街区" => Some("streets-of-tarkov"),
+        "灯塔" => Some("lighthouse"),
+        "中心区" => Some("ground-zero"),
+        "工厂" => Some("factory"),
+        "实验室" => Some("the-lab"),
+        "储备站" => Some("reserve"),
+        "迷宫" => Some("labyrinth"),
+        _ => None,
+    }
+}
+
+fn unescape_html(input: &str) -> String {
+    input
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+}
+
+fn strip_tags(input: &str) -> String {
+    let re = Regex::new(r"<[^>]+>").unwrap();
+    let without = re.replace_all(input, " ");
+    unescape_html(&without)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn parse_homepage_tasks(html: &str) -> Vec<HomepageTask> {
+    let section_start = match html.find("class=\"home-task-grid\"") {
+        Some(idx) => &html[idx..],
+        None => return Vec::new(),
+    };
+    let section_end = section_start
+        .find("</section>")
+        .unwrap_or(section_start.len());
+    let grid_html = &section_start[..section_end];
+
+    let item_re = Regex::new(
+        r#"(?s)<a\s+href="/task/([a-f0-9]+)"[^>]*>.*?<span\s+class="task-type([^"]*)">([^<]*)</span>\s*<b>([^<]*)</b>\s*<small>([^<]*)</small>"#,
+    )
+    .unwrap();
+
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+
+    for caps in item_re.captures_iter(grid_html) {
+        let id = caps[1].trim().to_string();
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let type_cls = caps[2].trim();
+        let type_label = caps[3].trim();
+        let is_event = type_cls.contains("event") || type_label.contains("活动");
+        let name = unescape_html(caps[4].trim());
+        let meta = unescape_html(caps[5].trim());
+
+        let mut parts = meta.splitn(2, '·');
+        let trader = parts
+            .next()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+
+        let mut raw_maps = Vec::new();
+        let mut mapped_map_ids = Vec::new();
+        if let Some(map_part) = parts.next() {
+            for m in map_part.split([',', '，', '、']) {
+                let trimmed = m.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                raw_maps.push(trimmed.to_string());
+                if let Some(mid) = map_zh_name_to_id(trimmed) {
+                    if !mapped_map_ids.iter().any(|x| x == mid) {
+                        mapped_map_ids.push(mid.to_string());
+                    }
+                }
+            }
+        }
+
+        out.push(HomepageTask {
+            id,
+            name,
+            trader,
+            is_event,
+            raw_maps,
+            mapped_map_ids,
+        });
+    }
+
+    out
+}
+
+pub fn parse_task_objectives_from_html(html: &str) -> Vec<String> {
+    let style_re = Regex::new(r"(?is)<style[^>]*>.*?</style>").unwrap();
+    let script_re = Regex::new(r"(?is)<script[^>]*>.*?</script>").unwrap();
+    let no_style = style_re.replace_all(html, "");
+    let clean = script_re.replace_all(&no_style, "");
+
+    let Some(idx) = clean.find("任务目标") else {
+        return Vec::new();
+    };
+    let rest = &clean[idx..];
+    let Some(ul_start) = rest.find("<ul") else {
+        return Vec::new();
+    };
+    let ul_rest = &rest[ul_start..];
+    let Some(ul_end) = ul_rest.find("</ul>") else {
+        return Vec::new();
+    };
+    let ul_html = &ul_rest[..ul_end];
+
+    let li_re = Regex::new(r"(?is)<li[^>]*>(.*?)</li>").unwrap();
+    let idx_span_re =
+        Regex::new(r#"(?is)<span[^>]*task-objective-index[^>]*>.*?</span>"#).unwrap();
+    let icon_span_re =
+        Regex::new(r#"(?is)<span[^>]*task-team-shared-icon[^>]*>.*?</span>"#).unwrap();
+
+    let mut steps = Vec::new();
+    for caps in li_re.captures_iter(ul_html) {
+        let inner = idx_span_re.replace_all(&caps[1], "");
+        let inner = icon_span_re.replace_all(&inner, "");
+        let text = strip_tags(&inner);
+        if !text.is_empty() {
+            steps.push(text);
+        }
+    }
+    steps
+}
 
 struct EftMapSpec {
     map_id: &'static str,
@@ -593,6 +746,127 @@ pub async fn sync_objectives_from_eftarkov(
         return Err("未能从 eftarkov.com 获取任何地图的任务数据，请检查网络或代理设置".to_string());
     }
 
+    // 额外拉取首页「最新任务 / 活动任务」，写入 event 标签页（全局活动写入 __global__）
+    match client
+        .get(format!("{EFTARKOV_BASE}/"))
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => match resp.text().await {
+            Ok(home_html) => {
+                let hp_tasks = parse_homepage_tasks(&home_html);
+                // 仅对需要展示的首页任务抓取任务目标步骤（排除纯未支持地图的任务）
+                let relevant: Vec<HomepageTask> = hp_tasks
+                    .into_iter()
+                    .filter(|t| t.is_event || !t.mapped_map_ids.is_empty() || t.raw_maps.is_empty())
+                    .collect();
+
+                let existing_steps: HashMap<String, Vec<String>> = existing
+                    .values()
+                    .flat_map(|list| list.iter())
+                    .filter_map(|e| e.objectives.clone().map(|o| (e.id.clone(), o)))
+                    .collect();
+
+                let fetched_steps: HashMap<String, Vec<String>> = stream::iter(relevant.iter().cloned())
+                    .map(|task| {
+                        let client = client.clone();
+                        let task_id = task.id;
+                        let cached = existing_steps.get(&task_id).cloned();
+                        async move {
+                            if let Some(steps) = cached {
+                                if !steps.is_empty() {
+                                    return (task_id, steps);
+                                }
+                            }
+                            let url = format!("{EFTARKOV_BASE}/task/{task_id}");
+                            let steps = match client
+                                .get(&url)
+                                .timeout(Duration::from_secs(10))
+                                .send()
+                                .await
+                            {
+                                Ok(r) if r.status().is_success() => r
+                                    .text()
+                                    .await
+                                    .map(|h| parse_task_objectives_from_html(&h))
+                                    .unwrap_or_default(),
+                                _ => Vec::new(),
+                            };
+                            (task_id, steps)
+                        }
+                    })
+                    .buffer_unordered(5)
+                    .collect()
+                    .await;
+
+                let mut global_events: Vec<MapObjectiveEntry> = Vec::new();
+                for task in relevant {
+                    let steps = fetched_steps
+                        .get(&task.id)
+                        .filter(|v| !v.is_empty())
+                        .cloned();
+                    let label_tag = if task.is_event { "活动任务" } else { "最新任务" };
+                    let search = match &task.trader {
+                        Some(tr) => format!("{} {} {}", task.name, tr, label_tag),
+                        None => format!("{} {}", task.name, label_tag),
+                    };
+
+                    if !task.mapped_map_ids.is_empty() {
+                        for mid in &task.mapped_map_ids {
+                            let list = objectives.entry(mid.clone()).or_default();
+                            // 若该任务已在地图标点里，补充缺失的 trader / objectives
+                            if let Some(existing_entry) = list.iter_mut().find(|e| e.id == task.id) {
+                                if existing_entry.trader.is_none() {
+                                    existing_entry.trader = task.trader.clone();
+                                }
+                                if existing_entry.objectives.is_none() {
+                                    existing_entry.objectives = steps.clone();
+                                }
+                                if task.is_event {
+                                    existing_entry.kind = "event".to_string();
+                                }
+                            } else {
+                                list.push(MapObjectiveEntry {
+                                    id: task.id.clone(),
+                                    kind: "event".to_string(),
+                                    name: task.name.clone(),
+                                    trader: task.trader.clone(),
+                                    search: Some(search.clone()),
+                                    objectives: steps.clone(),
+                                    locations: Vec::new(),
+                                });
+                            }
+                        }
+                    } else {
+                        // 全局活动任务或无指定地图的最新任务
+                        global_events.push(MapObjectiveEntry {
+                            id: task.id.clone(),
+                            kind: "event".to_string(),
+                            name: task.name.clone(),
+                            trader: task.trader.clone(),
+                            search: Some(search),
+                            objectives: steps,
+                            locations: Vec::new(),
+                        });
+                    }
+                }
+                if !global_events.is_empty() {
+                    objectives.insert(GLOBAL_OBJECTIVES_KEY.to_string(), global_events);
+                }
+            }
+            Err(e) => {
+                warnings.push(format!("读取首页活动任务失败：{e}"));
+            }
+        },
+        Ok(resp) => {
+            warnings.push(format!("首页活动任务返回状态码 {}，已跳过", resp.status()));
+        }
+        Err(e) => {
+            warnings.push(format!("请求首页活动任务失败：{e}"));
+        }
+    }
+
     let updated_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -660,5 +934,35 @@ mod tests {
 
         assert!(built.iter().any(|e| e.id == "nopin"));
         let _ = json!({});
+    }
+
+    #[test]
+    fn parses_homepage_event_and_latest_tasks() {
+        let html = r#"
+        <section class="home-section">
+          <h2>最新任务 / 活动任务</h2>
+          <div class="home-task-grid">
+            <a href="/task/6b2396a07833ef20140f9f64"><div><span class="task-type event">活动任务</span><b>奢靡假期</b><small>Skier</small></div></a>
+            <a href="/task/6b13ebdbf644adbfe16e57c1"><div><span class="task-type ">最新任务</span><b>[UNTAR 管控] 铺设线缆</b><small>Peacekeeper · 海关,立交桥</small></div></a>
+          </div>
+        </section>"#;
+        let tasks = parse_homepage_tasks(html);
+        assert_eq!(tasks.len(), 2);
+        assert!(tasks[0].is_event);
+        assert_eq!(tasks[0].name, "奢靡假期");
+        assert_eq!(tasks[0].trader.as_deref(), Some("Skier"));
+        assert!(tasks[0].mapped_map_ids.is_empty());
+
+        assert!(!tasks[1].is_event);
+        assert_eq!(tasks[1].mapped_map_ids, vec!["customs", "interchange"]);
+
+        let detail = r#"
+        <style>.x{color:red}</style>
+        <h2>任务目标</h2>
+        <ul>
+          <li><span class="task-objective-index">1</span><div>穿戴指定帽子和胡子击杀 PMC 10 名 <span class="task-team-shared-icon"><i></i></span></div></li>
+        </ul>"#;
+        let steps = parse_task_objectives_from_html(detail);
+        assert_eq!(steps, vec!["穿戴指定帽子和胡子击杀 PMC 10 名"]);
     }
 }

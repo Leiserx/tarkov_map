@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
   LanServerStatus,
   MapDetectedPayload,
+  QuestProgressStore,
   ScreenshotCoord,
   ServerConnectionStatus,
   ServerRoomSummary,
@@ -19,6 +20,7 @@ interface TauriEventHandlers {
   onServerRoomsUpdated: (payload: ServerRoomSummary[]) => void;
   onServerError: (message: string) => void;
   onLanStatusChanged: (payload: LanServerStatus) => void;
+  onQuestProgressUpdated?: (payload: QuestProgressStore) => void;
 }
 
 export function useTauriEvents(handlers: TauriEventHandlers) {
@@ -81,6 +83,14 @@ export function useTauriEvents(handlers: TauriEventHandlers) {
         handlers.onLanStatusChanged(event.payload);
       })
     );
+
+    if (handlers.onQuestProgressUpdated) {
+      unlisteners.push(
+        await listen<QuestProgressStore>('quest-progress-updated', (event) => {
+          handlers.onQuestProgressUpdated?.(event.payload);
+        })
+      );
+    }
   });
 
   onUnmounted(() => {

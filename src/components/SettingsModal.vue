@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import {
   Aim,
+  CircleCheck,
   Connection,
   FolderOpened,
   List,
@@ -21,9 +22,11 @@ import type {
   MapPointsCache,
   MapPointsCaches,
   MapPointsData,
+  QuestProgressMode,
+  QuestProgressStore,
 } from '@/types';
 
-type SettingsTab = 'general' | 'behavior' | 'lan' | 'mapData' | 'taskData';
+type SettingsTab = 'general' | 'behavior' | 'lan' | 'mapData' | 'taskData' | 'questProgress';
 
 const props = defineProps<{
   visible: boolean;
@@ -36,6 +39,8 @@ const props = defineProps<{
   objectivesCache: MapObjectivesCache | null;
   activeObjectives: Record<string, MapObjectiveEntry[]>;
   syncingObjectives: boolean;
+  questProgress: QuestProgressStore | null;
+  syncingPrereqs: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -45,6 +50,10 @@ const emit = defineEmits<{
   (e: 'resetMapData', gameMode: MapDataMode): void;
   (e: 'syncObjectives', payload: { proxyUrl: string }): void;
   (e: 'resetObjectives'): void;
+  (e: 'scanQuestLogs', logsDir: string): void;
+  (e: 'syncSeasonPrereqs', payload: { proxyUrl: string }): void;
+  (e: 'resetQuestProgress', mode: QuestProgressMode): void;
+  (e: 'update:progressMode', mode: QuestProgressMode): void;
 }>();
 
 const activeTab = ref<SettingsTab>('general');
@@ -56,6 +65,7 @@ const tabs: { id: SettingsTab; label: string; icon: typeof FolderOpened }[] = [
   { id: 'lan', label: '局域网共享', icon: Connection },
   { id: 'mapData', label: '地图数据', icon: MapLocation },
   { id: 'taskData', label: '任务数据', icon: List },
+  { id: 'questProgress', label: '任务进度', icon: CircleCheck },
 ];
 
 function countPoints(points: Record<string, MapPointsData>) {
@@ -96,15 +106,17 @@ const selectedCache = computed<MapPointsCache | null>(() =>
 const objectiveStats = computed(() => {
   let tasks = 0;
   let stories = 0;
+  let events = 0;
   let locations = 0;
   for (const list of Object.values(props.activeObjectives)) {
     for (const entry of list) {
       if (entry.kind === 'story') stories++;
+      else if (entry.kind === 'event') events++;
       else tasks++;
       locations += entry.locations?.length ?? 0;
     }
   }
-  return { tasks, stories, locations };
+  return { tasks, stories, events, locations };
 });
 
 function formatTimeStamp(ts?: number): string {
@@ -113,6 +125,18 @@ function formatTimeStamp(ts?: number): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+function progressStats(mode: QuestProgressMode) {
+  const mp = props.questProgress?.modes?.[mode];
+  if (!mp) return { completed: 0, accepted: 0 };
+  const set = new Set([...mp.autoCompleted, ...mp.manualCompleted]);
+  for (const id of mp.manualUncompleted) set.delete(id);
+  return { completed: set.size, accepted: mp.autoAccepted.length };
+}
+
+const activeProgressMode = computed<QuestProgressMode>(
+  () => props.questProgress?.activeMode ?? 'pvps'
+);
 
 watch(
   () => props.visible,
@@ -385,7 +409,7 @@ async function copyLanUrl(url: string) {
                   </span>
                 </span>
                 <span class="data-status-val mono-text">
-                  {{ objectiveStats.tasks }} 任务 · {{ objectiveStats.stories }} 剧情 · {{ objectiveStats.locations }} 标点
+                  {{ objectiveStats.tasks }} 任务 · {{ objectiveStats.stories }} 剧情 · {{ objectiveStats.events }} 活动
                 </span>
               </div>
             </div>
@@ -423,7 +447,66 @@ async function copyLanUrl(url: string) {
             </div>
 
             <p class="data-note">
-              从 <code>https://www.eftarkov.com</code> 在线拉取全部 11 张地图的任务与剧情标点（含图文配图与任务区域），并自动保留无坐标击杀/收集类任务。
+              从 <code>https://www.eftarkov.com</code> 在线拉取全部 11 张地图的任务、剧情标点，以及首页「最新任务 / 活动任务」（自动保留无坐标击杀/收集类任务）。
+            </p>
+          </section>
+
+          <!-- 任务进度 -->
+          <section v-show="activeTab === 'questProgress'" class="settings-pane">
+            <h3 class="pane-title">任务进度（日志识别 · PVP / PVE / PVPS）</h3>
+
+            <el-form-item label="当前读取与显示的进度模式">
+              <el-radio-group
+                :model-value="activeProgressMode"
+                size="small"
+                @update:model-value="emit('update:progressMode', $event as QuestProgressMode)"
+              >
+                <el-radio-button value="pvp">PVP 永久服</el-radio-button>
+                <el-radio-button value="pve">PVE 模式</el-radio-button>
+                <el-radio-button value="pvps">PVPS 赛季服</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+
+            <div class="data-status-card">
+              <div v-for="m in (['pvp', 'pve', 'pvps'] as QuestProgressMode[])" :key="m" class="data-status-row">
+                <span class="data-status-label">
+                  {{ m.toUpperCase() }}
+                  <span v-if="activeProgressMode === m" class="data-badge is-remote">当前</span>
+                </span>
+                <span class="data-status-val mono-text">
+                  {{ progressStats(m).completed }} 完成 · {{ progressStats(m).accepted }} 接取
+                </span>
+              </div>
+              <div v-if="questProgress?.seasonStartSec" class="data-status-row">
+                <span class="data-status-label">本赛季起始（PVPS 过滤）</span>
+                <span class="data-status-val mono-text">{{ formatTimeStamp(questProgress.seasonStartSec) }}</span>
+              </div>
+              <div v-if="questProgress?.lastScannedAt" class="data-status-row">
+                <span class="data-status-label">上次扫描时间</span>
+                <span class="data-status-val mono-text">{{ formatTimeStamp(questProgress.lastScannedAt) }}</span>
+              </div>
+            </div>
+
+            <div class="data-actions">
+              <el-button type="primary" @click="emit('scanQuestLogs', form.logsDir)">
+                <el-icon class="btn-icon"><Refresh /></el-icon>
+                扫描 {{ activeProgressMode.toUpperCase() }} 日志
+              </el-button>
+              <el-button
+                :loading="syncingPrereqs"
+                @click="emit('syncSeasonPrereqs', { proxyUrl: form.mapDataProxy || '' })"
+              >
+                同步任务链/赛季
+              </el-button>
+              <el-button
+                @click="emit('resetQuestProgress', activeProgressMode)"
+              >
+                清空 {{ activeProgressMode.toUpperCase() }}
+              </el-button>
+            </div>
+
+            <p class="data-note">
+              通过本地 <code>Logs</code> 中的 <code>push-notifications</code> 日志识别已完成与已接取任务，并根据 <code>backend</code> 域名自动隔离 PVP / PVE / PVPS，结合赛季起始时间过滤上赛季旧记录。
             </p>
           </section>
         </el-form>

@@ -67,6 +67,38 @@ export interface MapObjectivesCache {
   warnings?: string[];
 }
 
+export type QuestProgressMode = 'pvp' | 'pve' | 'pvps';
+
+export interface ModeQuestProgress {
+  autoCompleted: string[];
+  autoAccepted: string[];
+  manualCompleted: string[];
+  manualUncompleted: string[];
+  dismissedInferred: string[];
+  seasonId?: string | null;
+}
+
+export interface QuestProgressStore {
+  activeMode: QuestProgressMode;
+  seasonId: string;
+  seasonStartSec: number;
+  modes: Record<QuestProgressMode, ModeQuestProgress>;
+  lastScannedAt: number;
+}
+
+export interface SeasonAndPrereqsPayload {
+  seasonId: string;
+  seasonStartSec: number;
+  prereqs: Record<string, string[]>;
+  store: QuestProgressStore;
+}
+
+export interface InferredQuestItem {
+  id: string;
+  name: string;
+  fromName: string;
+}
+
 export interface MapObjectiveLocation {
   id: string;
   title: string;
@@ -79,7 +111,7 @@ export interface MapObjectiveLocation {
 
 export interface MapObjectiveEntry {
   id: string;
-  kind: 'task' | 'story';
+  kind: 'task' | 'story' | 'event';
   name: string;
   trader?: string;
   search?: string;

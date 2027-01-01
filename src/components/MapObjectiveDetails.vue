@@ -19,7 +19,9 @@ const emit = defineEmits<{
     @update:model-value="!$event && emit('close')"
   >
     <div v-if="entry" class="objective-detail">
-      <p v-if="entry.trader" class="objective-meta">{{ entry.trader }}</p>
+      <p v-if="entry.trader || entry.kind === 'event'" class="objective-meta">
+        {{ entry.kind === 'event' ? '活动 / 最新任务' : '' }}{{ entry.kind === 'event' && entry.trader ? ' · ' : '' }}{{ entry.trader ?? '' }}
+      </p>
       <ul v-if="entry.objectives?.length" class="objective-steps">
         <li v-for="(step, index) in entry.objectives" :key="index">{{ step }}</li>
       </ul>

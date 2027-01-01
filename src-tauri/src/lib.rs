@@ -5,6 +5,7 @@ mod map_data;
 mod objectives_data;
 mod p2p;
 mod parser;
+mod quest_progress;
 mod server_client;
 mod types;
 mod watcher;
@@ -27,6 +28,11 @@ use crate::objectives_data::{
     sync_objectives_from_eftarkov as sync_objectives_impl, MapObjectiveEntry, MapObjectivesCache,
 };
 use crate::p2p::P2pManager;
+use crate::quest_progress::{
+    load_quest_progress, normalize_progress_mode, save_quest_progress,
+    scan_all_logs_into_store, sync_season_and_prereqs as sync_season_impl, ModeQuestProgress,
+    QuestProgressStore, SeasonAndPrereqsPayload,
+};
 use crate::server_client::{ServerClientManager, ServerConnectionStatus};
 use crate::types::{AppSettings, DetectedPaths, LanServerStatus, TeamRoomState, WatcherStatus};
 use crate::watcher::WatcherManager;
@@ -251,6 +257,116 @@ fn reset_objectives_cache(app: AppHandle) -> Result<(), String> {
     reset_objectives_cache_impl(&app)
 }
 
+#[tauri::command]
+fn get_quest_progress(app: AppHandle) -> QuestProgressStore {
+    load_quest_progress(&app)
+}
+
+#[tauri::command]
+fn scan_quest_logs(
+    app: AppHandle,
+    logs_dir: String,
+    mode: Option<String>,
+) -> Result<QuestProgressStore, String> {
+    let store = scan_all_logs_into_store(&app, &logs_dir, mode.as_deref())?;
+    let _ = app.emit("quest-progress-updated", &store);
+    Ok(store)
+}
+
+#[tauri::command]
+fn set_quest_progress_mode(app: AppHandle, mode: String) -> Result<QuestProgressStore, String> {
+    let mut store = load_quest_progress(&app);
+    store.active_mode = normalize_progress_mode(&mode).to_string();
+    save_quest_progress(&app, &store)?;
+    Ok(store)
+}
+
+#[tauri::command]
+fn toggle_manual_quest_completed(
+    app: AppHandle,
+    mode: String,
+    task_id: String,
+    completed: bool,
+) -> Result<QuestProgressStore, String> {
+    let norm = normalize_progress_mode(&mode);
+    let mut store = load_quest_progress(&app);
+    let entry = store.modes.entry(norm.to_string()).or_default();
+    if completed {
+        entry.manual_completed.insert(task_id.clone());
+        entry.manual_uncompleted.remove(&task_id);
+        entry.dismissed_inferred.remove(&task_id);
+    } else {
+        entry.manual_completed.remove(&task_id);
+        if entry.auto_completed.contains(&task_id) {
+            entry.manual_uncompleted.insert(task_id);
+        }
+    }
+    save_quest_progress(&app, &store)?;
+    Ok(store)
+}
+
+#[tauri::command]
+fn confirm_inferred_quests(
+    app: AppHandle,
+    mode: String,
+    task_ids: Vec<String>,
+) -> Result<QuestProgressStore, String> {
+    let norm = normalize_progress_mode(&mode);
+    let mut store = load_quest_progress(&app);
+    let entry = store.modes.entry(norm.to_string()).or_default();
+    for tid in task_ids {
+        entry.manual_completed.insert(tid.clone());
+        entry.manual_uncompleted.remove(&tid);
+        entry.dismissed_inferred.remove(&tid);
+    }
+    save_quest_progress(&app, &store)?;
+    Ok(store)
+}
+
+#[tauri::command]
+fn dismiss_inferred_quests(
+    app: AppHandle,
+    mode: String,
+    task_ids: Vec<String>,
+) -> Result<QuestProgressStore, String> {
+    let norm = normalize_progress_mode(&mode);
+    let mut store = load_quest_progress(&app);
+    let entry = store.modes.entry(norm.to_string()).or_default();
+    for tid in task_ids {
+        entry.dismissed_inferred.insert(tid);
+    }
+    save_quest_progress(&app, &store)?;
+    Ok(store)
+}
+
+#[tauri::command]
+fn reset_quest_progress(app: AppHandle, mode: String) -> Result<QuestProgressStore, String> {
+    let norm = normalize_progress_mode(&mode);
+    let mut store = load_quest_progress(&app);
+    let season_id = if norm == "pvps" {
+        Some(store.season_id.clone())
+    } else {
+        None
+    };
+    store.modes.insert(
+        norm.to_string(),
+        ModeQuestProgress {
+            season_id,
+            ..Default::default()
+        },
+    );
+    save_quest_progress(&app, &store)?;
+    Ok(store)
+}
+
+#[tauri::command]
+async fn sync_season_and_prereqs(
+    app: AppHandle,
+    proxy_url: Option<String>,
+) -> Result<SeasonAndPrereqsPayload, String> {
+    sync_season_impl(&app, proxy_url).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -267,6 +383,23 @@ pub fn run() {
 
             let lan_mgr = LanServerManager::new();
             app.manage(lan_mgr);
+
+            if !initial_settings.logs_dir.trim().is_empty() {
+                let existing_progress = load_quest_progress(app.handle());
+                // 仅在用户已完成首次同步后，启动时才自动静默刷新历史日志
+                if existing_progress.last_scanned_at > 0 {
+                    let handle = app.handle().clone();
+                    let logs_dir = initial_settings.logs_dir.clone();
+                    let active_mode = existing_progress.active_mode.clone();
+                    std::thread::spawn(move || {
+                        if let Ok(store) =
+                            scan_all_logs_into_store(&handle, &logs_dir, Some(&active_mode))
+                        {
+                            let _ = handle.emit("quest-progress-updated", &store);
+                        }
+                    });
+                }
+            }
 
             if initial_settings.lan_share_enabled {
                 let handle = app.handle().clone();
@@ -325,7 +458,15 @@ pub fn run() {
             reset_map_points_cache,
             get_objectives_cache,
             sync_objectives_from_eftarkov,
-            reset_objectives_cache
+            reset_objectives_cache,
+            get_quest_progress,
+            scan_quest_logs,
+            set_quest_progress_mode,
+            toggle_manual_quest_completed,
+            confirm_inferred_quests,
+            dismiss_inferred_quests,
+            reset_quest_progress,
+            sync_season_and_prereqs
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

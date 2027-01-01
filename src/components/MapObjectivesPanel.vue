@@ -1,13 +1,51 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import type { MapObjectiveEntry, MapObjectiveLocation } from '@/types';
+import { computed, onMounted, ref, watch } from 'vue';
+import type {
+  InferredQuestItem,
+  MapObjectiveEntry,
+  MapObjectiveLocation,
+  QuestProgressMode,
+} from '@/types';
 
-const props = defineProps<{ entries: MapObjectiveEntry[] }>();
+interface SavedPanelState {
+  selected: Record<string, string[]>;
+  closedGroups: string[];
+  onlySelected: boolean;
+}
+
+const props = defineProps<{
+  mapId: string;
+  entries: MapObjectiveEntry[];
+  progressMode: QuestProgressMode;
+  completedIds: Set<string>;
+  inferredItems: InferredQuestItem[];
+}>();
 const collapsed = defineModel<boolean>('collapsed', { required: true });
 const emit = defineEmits<{
   select: [locations: MapObjectiveLocation[] | null, focus: MapObjectiveLocation[] | null];
   details: [entry: MapObjectiveEntry];
+  'update:progressMode': [mode: QuestProgressMode];
+  toggleCompleted: [taskId: string, completed: boolean];
+  confirmInferred: [taskIds: string[]];
+  dismissInferred: [taskIds: string[]];
 }>();
+
+const hideCompletedKey = 'tkfmap.objectives.hideCompleted';
+const hideCompleted = ref(true);
+try {
+  hideCompleted.value = localStorage.getItem(hideCompletedKey) !== 'false';
+} catch {
+  // Keep default.
+}
+watch(hideCompleted, (val) => {
+  try {
+    localStorage.setItem(hideCompletedKey, String(val));
+  } catch {
+    // Ignore storage error.
+  }
+  emit('select', getEffectiveVisibleLocations(), null);
+});
+const inferredOpen = ref(false);
 
 const TRADER_COLORS: Record<string, string> = {
   Prapor: '#ef4444',
@@ -21,6 +59,7 @@ const TRADER_COLORS: Record<string, string> = {
   Lightkeeper: '#fde047',
   Ref: '#f472b6',
   'BTR Driver': '#60a5fa',
+  活动: '#fb7185',
   剧情: '#d4a359',
 };
 
@@ -39,24 +78,108 @@ const TRADER_ORDER = [
 ];
 
 const query = ref('');
-const showingAll = ref(false);
 const onlySelected = ref(false);
 const activeTab = ref<MapObjectiveEntry['kind']>('task');
 const selected = ref(new Map<string, MapObjectiveLocation[]>());
 const closedGroups = ref(new Set<string>());
+const storageKey = computed(() => `tkfmap.objectives.state.v1.${props.mapId}`);
+let isRestoring = false;
 
-const taskCount = computed(() => props.entries.filter((e) => e.kind === 'task').length);
-const storyCount = computed(() => props.entries.filter((e) => e.kind === 'story').length);
+function persistState() {
+  if (isRestoring) return;
+  try {
+    const selectedObj: Record<string, string[]> = {};
+    for (const [entryId, locs] of selected.value.entries()) {
+      selectedObj[entryId] = locs.map((l) => l.id);
+    }
+    const payload: SavedPanelState = {
+      selected: selectedObj,
+      closedGroups: [...closedGroups.value],
+      onlySelected: onlySelected.value,
+    };
+    localStorage.setItem(storageKey.value, JSON.stringify(payload));
+  } catch {
+    // Keep the state for the current session when storage is unavailable.
+  }
+}
 
-const selectedPinCount = computed(() => {
-  let count = 0;
-  for (const locs of selected.value.values()) count += locs.length;
-  return count;
+function restoreState() {
+  isRestoring = true;
+  try {
+    const raw = localStorage.getItem(storageKey.value);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Partial<SavedPanelState>;
+    if (Array.isArray(parsed.closedGroups)) {
+      closedGroups.value = new Set(parsed.closedGroups.filter((g) => typeof g === 'string'));
+    }
+    if (typeof parsed.onlySelected === 'boolean') {
+      onlySelected.value = parsed.onlySelected;
+    }
+    if (parsed.selected && typeof parsed.selected === 'object') {
+      const next = new Map<string, MapObjectiveLocation[]>();
+      const entryById = new Map(props.entries.map((e) => [e.id, e]));
+      for (const [entryId, visibleIds] of Object.entries(parsed.selected)) {
+        const entry = entryById.get(entryId);
+        if (!entry || !Array.isArray(visibleIds)) continue;
+        const allowed = new Set(visibleIds);
+        next.set(
+          entryId,
+          entry.locations.filter((loc) => allowed.has(loc.id))
+        );
+      }
+      selected.value = next;
+      emit('select', getEffectiveVisibleLocations(), null);
+    }
+  } catch {
+    // Ignore corrupted cache entries.
+  } finally {
+    isRestoring = false;
+  }
+}
+
+onMounted(() => {
+  restoreState();
 });
+
+watch(
+  () => props.entries,
+  () => {
+    restoreState();
+  }
+);
+
+watch(onlySelected, () => {
+  persistState();
+});
+
+function isEntryCompleted(entryId: string): boolean {
+  return props.completedIds.has(entryId);
+}
+
+function getEffectiveVisibleLocations(): MapObjectiveLocation[] {
+  const out: MapObjectiveLocation[] = [];
+  for (const [entryId, locs] of selected.value.entries()) {
+    if (hideCompleted.value && props.completedIds.has(entryId)) continue;
+    out.push(...locs);
+  }
+  return out;
+}
+
+const taskCount = computed(() =>
+  props.entries.filter((e) => e.kind === 'task' && (!hideCompleted.value || !props.completedIds.has(e.id))).length
+);
+const storyCount = computed(() =>
+  props.entries.filter((e) => e.kind === 'story' && (!hideCompleted.value || !props.completedIds.has(e.id))).length
+);
+const eventCount = computed(() =>
+  props.entries.filter((e) => e.kind === 'event' && (!hideCompleted.value || !props.completedIds.has(e.id))).length
+);
+
+const selectedPinCount = computed(() => getEffectiveVisibleLocations().length);
 
 function groupNameFor(entry: MapObjectiveEntry): string {
   if (entry.kind === 'story') return '剧情';
-  return entry.trader?.trim() || '未分类';
+  return entry.trader?.trim() || (entry.kind === 'event' ? '活动' : '未分类');
 }
 
 function traderColor(group: string): string {
@@ -73,6 +196,7 @@ const visibleEntries = computed(() => {
   const keyword = query.value.trim().toLowerCase();
   return props.entries.filter((entry) => {
     if (entry.kind !== activeTab.value) return false;
+    if (hideCompleted.value && props.completedIds.has(entry.id)) return false;
     if (onlySelected.value && !selected.value.has(entry.id)) return false;
     if (!keyword) return true;
     return [
@@ -115,29 +239,54 @@ const groupedEntries = computed(() => {
   });
 });
 
+const allGroupsClosed = computed(
+  () =>
+    groupedEntries.value.length > 0 &&
+    groupedEntries.value.every((g) => closedGroups.value.has(g.group))
+);
+
+function toggleAllGroups() {
+  const next = new Set(closedGroups.value);
+  if (allGroupsClosed.value) {
+    for (const g of groupedEntries.value) next.delete(g.group);
+  } else {
+    for (const g of groupedEntries.value) next.add(g.group);
+  }
+  closedGroups.value = next;
+  persistState();
+}
+
 function toggleGroup(group: string) {
   const next = new Set(closedGroups.value);
   if (next.has(group)) next.delete(group);
   else next.add(group);
   closedGroups.value = next;
+  persistState();
 }
 
-function toggleAll() {
-  showingAll.value = !showingAll.value;
-  selected.value.clear();
-  emit('select', showingAll.value ? null : [], null);
-}
+watch(
+  () => props.completedIds,
+  () => {
+    emit('select', getEffectiveVisibleLocations(), null);
+  }
+);
 
 function clearSelection() {
-  showingAll.value = false;
   onlySelected.value = false;
   selected.value.clear();
+  persistState();
   emit('select', [], null);
 }
 
 function updateSelection(focus: MapObjectiveLocation[] | null) {
-  showingAll.value = false;
-  emit('select', [...selected.value.values()].flat(), focus);
+  persistState();
+  emit('select', getEffectiveVisibleLocations(), focus);
+}
+
+function isLocationVisible(entryId: string, locationId: string): boolean {
+  const locs = selected.value.get(entryId);
+  if (!locs) return false;
+  return locs.some((loc) => loc.id === locationId);
 }
 
 function toggleEntry(entry: MapObjectiveEntry) {
@@ -145,16 +294,19 @@ function toggleEntry(entry: MapObjectiveEntry) {
     updateSelection(null);
     return;
   }
-  selected.value.set(entry.id, entry.locations);
-  updateSelection(entry.locations);
+  selected.value.set(entry.id, [...entry.locations]);
+  // 选中任务时不再自动放大/平移地图
+  updateSelection(null);
 }
 
 function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation) {
-  const current = selected.value.get(entry.id);
-  const isIsolated =
-    entry.locations.length > 1 && current?.length === 1 && current[0].id === location.id;
-  selected.value.set(entry.id, isIsolated ? entry.locations : [location]);
-  updateSelection(isIsolated ? null : [location]);
+  const current = selected.value.get(entry.id) ?? [];
+  const exists = current.some((loc) => loc.id === location.id);
+  const next = exists
+    ? current.filter((loc) => loc.id !== location.id)
+    : [...current, location];
+  selected.value.set(entry.id, next);
+  updateSelection(null);
 }
 </script>
 
@@ -196,17 +348,17 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
         <div class="header-title">
           <span class="title-accent" aria-hidden="true" />
           <strong>战局任务板</strong>
-          <span v-if="selected.size" class="count-badge is-active mono-text">{{ selected.size }} 已激活</span>
+          <span v-if="selected.size" class="count-badge is-active mono-text" :title="`已激活 ${selected.size} 项`">{{ selected.size }}</span>
         </div>
         <div class="header-actions">
           <button
+            v-if="groupedEntries.length"
             type="button"
             class="mini-action-btn"
-            :class="{ 'is-on': showingAll }"
-            :aria-pressed="showingAll"
-            @click="toggleAll"
+            :title="allGroupsClosed ? '展开全部商人分组' : '收起全部商人分组'"
+            @click="toggleAllGroups"
           >
-            {{ showingAll ? '隐藏全部' : '全显' }}
+            {{ allGroupsClosed ? '全展开' : '全收起' }}
           </button>
           <button
             class="toggle"
@@ -234,6 +386,32 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
       </header>
 
       <div class="panel-tools">
+        <div class="progress-mode-row">
+          <div class="progress-modes" role="group" aria-label="任务进度模式">
+            <button
+              v-for="m in (['pvp', 'pve', 'pvps'] as QuestProgressMode[])"
+              :key="m"
+              type="button"
+              class="pm-btn"
+              :class="{ 'is-active': progressMode === m }"
+              :aria-pressed="progressMode === m"
+              @click="emit('update:progressMode', m)"
+            >
+              {{ m.toUpperCase() }}
+            </button>
+          </div>
+          <button
+            type="button"
+            class="only-selected-btn hide-done-btn"
+            :class="{ 'is-done-on': hideCompleted }"
+            :aria-pressed="hideCompleted"
+            title="根据日志与手动记录默认隐藏已完成任务"
+            @click="hideCompleted = !hideCompleted"
+          >
+            <i class="status-dot" />隐藏已完成
+          </button>
+        </div>
+
         <el-input
           v-model="query"
           clearable
@@ -249,6 +427,16 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
               type="button"
               role="tab"
               class="kind-btn"
+              :class="{ 'is-active': activeTab === 'story' }"
+              :aria-selected="activeTab === 'story'"
+              @click="activeTab = 'story'"
+            >
+              剧情 <span class="tab-count mono-text">{{ storyCount }}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="kind-btn"
               :class="{ 'is-active': activeTab === 'task' }"
               :aria-selected="activeTab === 'task'"
               @click="activeTab = 'task'"
@@ -259,11 +447,11 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
               type="button"
               role="tab"
               class="kind-btn"
-              :class="{ 'is-active': activeTab === 'story' }"
-              :aria-selected="activeTab === 'story'"
-              @click="activeTab = 'story'"
+              :class="{ 'is-active is-event': activeTab === 'event' }"
+              :aria-selected="activeTab === 'event'"
+              @click="activeTab = 'event'"
             >
-              剧情 <span class="tab-count mono-text">{{ storyCount }}</span>
+              活动 <span class="tab-count mono-text">{{ eventCount }}</span>
             </button>
           </div>
 
@@ -279,14 +467,53 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
         </div>
       </div>
 
+      <div v-if="inferredItems.length" class="inferred-banner">
+        <div class="inferred-header">
+          <span class="inferred-text">推断 <b>{{ inferredItems.length }}</b> 个前置已完成</span>
+          <div class="inferred-actions">
+            <button type="button" class="inf-btn" @click="inferredOpen = !inferredOpen">
+              {{ inferredOpen ? '收起' : '查看' }}
+            </button>
+            <button
+              type="button"
+              class="inf-btn is-primary"
+              @click="emit('confirmInferred', inferredItems.map((i) => i.id))"
+            >
+              全部完成
+            </button>
+            <button
+              type="button"
+              class="inf-btn"
+              @click="emit('dismissInferred', inferredItems.map((i) => i.id))"
+            >
+              忽略
+            </button>
+          </div>
+        </div>
+        <div v-if="inferredOpen" class="inferred-list">
+          <div v-for="item in inferredItems" :key="item.id" class="inferred-row">
+            <div class="inferred-info">
+              <span class="inferred-name">{{ item.name }}</span>
+              <small class="inferred-from">推断自：{{ item.fromName }}</small>
+            </div>
+            <div class="inferred-row-actions">
+              <button type="button" class="inf-btn is-primary" @click="emit('confirmInferred', [item.id])">✓</button>
+              <button type="button" class="inf-btn" @click="emit('dismissInferred', [item.id])">×</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="panel-list">
         <p v-if="!groupedEntries.length" class="status">
           {{
             onlySelected
               ? '当前没有已选条目，可关闭「只看已选」后勾选。'
-              : query.trim()
-                ? `没有匹配的${activeTab === 'story' ? '剧情' : '任务'}。`
-                : `此地图暂无${activeTab === 'story' ? '剧情' : '任务'}数据。`
+              : activeTab === 'event' && !query.trim()
+                ? '暂无活动/最新任务，请在「设置 → 任务数据」点击拉取更新。'
+                : query.trim()
+                  ? `没有匹配的${activeTab === 'story' ? '剧情' : activeTab === 'event' ? '活动任务' : '任务'}。`
+                  : `此地图暂无${activeTab === 'story' ? '剧情' : activeTab === 'event' ? '活动任务' : '任务'}数据。`
           }}
         </p>
 
@@ -333,7 +560,10 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
               v-for="entry in group.items"
               :key="entry.id"
               class="task-card"
-              :class="{ 'is-selected': selected.has(entry.id) }"
+              :class="{
+                'is-selected': selected.has(entry.id),
+                'is-completed': isEntryCompleted(entry.id),
+              }"
             >
               <div class="task-row">
                 <button
@@ -348,7 +578,17 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
                     </svg>
                   </span>
                   <span class="task-name">{{ entry.name }}</span>
-                  <span v-if="!entry.locations.length" class="nopin-tag">无点位</span>
+                  <span v-if="isEntryCompleted(entry.id)" class="done-tag">完成</span>
+                  <span v-else-if="!entry.locations.length" class="nopin-tag">无点位</span>
+                </button>
+                <button
+                  type="button"
+                  class="done-toggle-btn"
+                  :class="{ 'is-done': isEntryCompleted(entry.id) }"
+                  :title="isEntryCompleted(entry.id) ? '取消已完成标记' : '标记为已完成'"
+                  @click.stop="emit('toggleCompleted', entry.id, !isEntryCompleted(entry.id))"
+                >
+                  ✓
                 </button>
                 <button
                   type="button"
@@ -369,20 +609,35 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
                   :key="location.id"
                   type="button"
                   class="location-item"
-                  :class="{
-                    'is-isolated':
-                      entry.locations.length > 1 &&
-                      selected.get(entry.id)?.length === 1 &&
-                      selected.get(entry.id)?.[0].id === location.id,
-                  }"
+                  :class="{ 'is-hidden': !isLocationVisible(entry.id, location.id) }"
+                  :aria-pressed="isLocationVisible(entry.id, location.id)"
+                  :title="isLocationVisible(entry.id, location.id) ? '点击隐藏该子点位图标' : '点击显示该子点位图标'"
                   @click="toggleLocation(entry, location)"
                 >
-                  <span class="loc-index mono-text" :style="{ color: group.color, backgroundColor: `${group.color}22` }">
+                  <span
+                    class="loc-index mono-text"
+                    :style="
+                      isLocationVisible(entry.id, location.id)
+                        ? { color: group.color, backgroundColor: `${group.color}22` }
+                        : undefined
+                    "
+                  >
                     {{ index + 1 }}
                   </span>
                   <span class="loc-title">{{ location.title }}</span>
                   <span class="floor-badge mono-text">
                     {{ floorBadge(location.floor) }}{{ location.area ? '·区' : '' }}
+                  </span>
+                  <span class="loc-eye" aria-hidden="true">
+                    <svg v-if="isLocationVisible(entry.id, location.id)" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                    <svg v-else width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                      <line x1="1" y1="1" x2="23" y2="23" />
+                    </svg>
                   </span>
                 </button>
               </div>
@@ -464,7 +719,7 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
   left: 12px;
   bottom: 12px;
   z-index: 25;
-  width: clamp(268px, 24vw, 312px);
+  width: clamp(296px, 25vw, 326px);
   display: flex;
   flex-direction: column;
   border-radius: 12px;
@@ -480,7 +735,7 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 11px 12px;
+  padding: 10px 10px;
   border-bottom: 1px solid var(--tarkov-border, #2a2f3a);
   flex-shrink: 0;
 }
@@ -488,9 +743,11 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
 .header-title {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   font-size: 13px;
   color: var(--tarkov-text-primary, #f3f4f6);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .title-accent {
@@ -498,17 +755,25 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
   height: 14px;
   border-radius: 2px;
   background: var(--tarkov-gold, #d4a359);
+  flex-shrink: 0;
 }
 
 .header-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .mini-action-btn {
   height: 26px;
   padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  flex-shrink: 0;
   border-radius: var(--tarkov-radius, 6px);
   border: 1px solid var(--tarkov-border, #2a2f3a);
   background: var(--tarkov-bg-control, #11141a);
@@ -597,6 +862,17 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
   font-weight: 600;
 }
 
+.kind-btn.is-active.is-event {
+  color: #fb7185;
+  background: rgba(251, 113, 133, 0.14);
+  border-color: rgba(251, 113, 133, 0.45);
+}
+
+.kind-btn {
+  padding: 0 7px;
+  font-size: 11px;
+}
+
 .tab-count {
   font-size: 11px;
   opacity: 0.85;
@@ -639,6 +915,188 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
 .only-selected-btn.is-on .status-dot {
   background: #22c55e;
   box-shadow: 0 0 6px #22c55e;
+}
+
+.progress-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.progress-modes {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 6px;
+  background: var(--tarkov-bg-control, #11141a);
+  border: 1px solid var(--tarkov-border, #2a2f3a);
+}
+
+.pm-btn {
+  height: 20px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--tarkov-text-muted, #9ca3af);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.pm-btn:hover {
+  color: var(--tarkov-text-primary, #f3f4f6);
+}
+
+.pm-btn.is-active {
+  color: var(--tarkov-gold, #d4a359);
+  background: var(--tarkov-gold-soft, rgba(212, 163, 89, 0.2));
+}
+
+.hide-done-btn {
+  height: 26px;
+  font-size: 11px;
+}
+
+.hide-done-btn.is-done-on {
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(34, 197, 94, 0.4);
+}
+
+.hide-done-btn.is-done-on .status-dot {
+  background: #22c55e;
+}
+
+.inferred-banner {
+  margin: 8px 10px 0;
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(212, 163, 89, 0.4);
+  background: rgba(212, 163, 89, 0.1);
+  flex-shrink: 0;
+}
+
+.inferred-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.inferred-text {
+  color: #fde68a;
+  white-space: nowrap;
+}
+
+.inferred-actions,
+.inferred-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.inf-btn {
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(156, 163, 175, 0.35);
+  background: rgba(17, 20, 26, 0.8);
+  color: #d1d5db;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.inf-btn:hover {
+  border-color: var(--tarkov-gold, #d4a359);
+  color: #ffffff;
+}
+
+.inf-btn.is-primary {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+}
+
+.inferred-list {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(212, 163, 89, 0.25);
+  max-height: 150px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inferred-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.inferred-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.inferred-name {
+  color: #f3f4f6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inferred-from {
+  color: #9ca3af;
+  font-size: 10px;
+}
+
+.task-card.is-completed {
+  opacity: 0.58;
+}
+
+.task-card.is-completed .task-name {
+  text-decoration: line-through;
+}
+
+.done-tag {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+.done-toggle-btn {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #6b7280;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.done-toggle-btn:hover {
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+}
+
+.done-toggle-btn.is-done {
+  color: #4ade80;
 }
 
 .panel-list {
@@ -890,8 +1348,29 @@ function toggleLocation(entry: MapObjectiveEntry, location: MapObjectiveLocation
   color: var(--tarkov-text-primary, #f3f4f6);
 }
 
-.location-item.is-isolated {
-  border-color: rgba(212, 163, 89, 0.55);
+.location-item.is-hidden {
+  opacity: 0.45;
+  color: var(--tarkov-text-muted, #9ca3af);
+}
+
+.location-item.is-hidden .loc-title {
+  text-decoration: line-through;
+}
+
+.location-item.is-hidden .loc-index {
+  background: rgba(107, 114, 128, 0.25);
+  color: #9ca3af;
+}
+
+.loc-eye {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  margin-top: 2px;
+  color: var(--tarkov-text-muted, #9ca3af);
+}
+
+.location-item:not(.is-hidden) .loc-eye {
   color: var(--tarkov-gold, #d4a359);
 }
 

@@ -33,6 +33,9 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   objectiveDetails: [locationId: string];
+  'update:autoCenter': [val: boolean];
+  'update:showLabels': [val: boolean];
+  'update:showPoints': [val: boolean];
   'update:showPmcExtracts': [val: boolean];
   'update:showScavExtracts': [val: boolean];
   'update:mapDataMode': [mode: MapDataMode];
@@ -41,6 +44,8 @@ const emit = defineEmits<{
 const viewportRef = ref<HTMLElement | null>(null);
 const stageRef = ref<HTMLElement | null>(null);
 const svgLayerRef = ref<HTMLElement | null>(null);
+const displayDockRef = ref<HTMLElement | null>(null);
+const displayMenuOpen = ref(false);
 
 const svgContent = ref('');
 const svgWidth = ref(1000);
@@ -477,6 +482,38 @@ watch(
   }
 );
 
+function togglePmcFilter() {
+  if (!props.showPoints) {
+    emit('update:showPoints', true);
+    emit('update:showPmcExtracts', true);
+    return;
+  }
+  emit('update:showPmcExtracts', !props.showPmcExtracts);
+}
+
+function toggleScavFilter() {
+  if (!props.showPoints) {
+    emit('update:showPoints', true);
+    emit('update:showScavExtracts', true);
+    return;
+  }
+  emit('update:showScavExtracts', !props.showScavExtracts);
+}
+
+function handleDocumentPointerDown(event: PointerEvent) {
+  if (!displayMenuOpen.value) return;
+  const target = event.target as Node | null;
+  if (displayDockRef.value && target && !displayDockRef.value.contains(target)) {
+    displayMenuOpen.value = false;
+  }
+}
+
+function handleDocumentKeyDown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && displayMenuOpen.value) {
+    displayMenuOpen.value = false;
+  }
+}
+
 onMounted(() => {
   if (stageRef.value) {
     pz = Panzoom(stageRef.value, {
@@ -487,9 +524,13 @@ onMounted(() => {
     });
     stageRef.value.addEventListener('panzoomchange', handlePanzoomChange);
   }
+  document.addEventListener('pointerdown', handleDocumentPointerDown);
+  document.addEventListener('keydown', handleDocumentKeyDown);
 });
 
 onUnmounted(() => {
+  document.removeEventListener('pointerdown', handleDocumentPointerDown);
+  document.removeEventListener('keydown', handleDocumentKeyDown);
   stageRef.value?.removeEventListener('panzoomchange', handlePanzoomChange);
   pz?.destroy();
   pz = null;
@@ -697,36 +738,112 @@ defineExpose({
       </button>
     </div>
 
-    <!-- 撤离/转移图例（PMC/Scav 支持点击切换显隐） -->
-    <div v-if="showPoints" class="points-legend">
-      <button
-        type="button"
-        class="legend-item legend-toggle"
-        :class="{ 'is-off': !showPmcExtracts }"
-        :aria-pressed="showPmcExtracts"
-        title="点击切换显示 PMC 撤离点"
-        @click="emit('update:showPmcExtracts', !showPmcExtracts)"
-      >
-        <i class="dot dot-pmc" />PMC 撤离
-      </button>
-      <button
-        type="button"
-        class="legend-item legend-toggle"
-        :class="{ 'is-off': !showScavExtracts }"
-        :aria-pressed="showScavExtracts"
-        title="点击切换显示 Scav 撤离点"
-        @click="emit('update:showScavExtracts', !showScavExtracts)"
-      >
-        <i class="dot dot-scav" />Scav 撤离
-      </button>
-      <span
-        class="legend-item"
-        :class="{ 'is-off': !showPmcExtracts && !showScavExtracts }"
-        title="通用撤离点在开启 PMC 或 Scav 时自动显示"
-      >
-        <i class="dot dot-shared" />通用撤离
-      </span>
-      <span class="legend-item"><i class="diamond" />转移点</span>
+    <!-- 右下角合并栏：撤离/转移图例 + 展开式显示开关 -->
+    <div ref="displayDockRef" class="display-dock" @pointerdown.stop @wheel.stop>
+      <Transition name="display-pop">
+        <div v-if="displayMenuOpen" class="display-popover" role="dialog" aria-label="显示选项">
+          <div class="display-popover-header">
+            <span>显示选项</span>
+          </div>
+
+          <div class="display-popover-item">
+            <span class="display-popover-label" :class="{ 'is-on': showPoints }">撤离 / 转移</span>
+            <el-switch
+              :model-value="showPoints"
+              size="small"
+              @update:model-value="emit('update:showPoints', Boolean($event))"
+            />
+          </div>
+
+          <div class="display-popover-item">
+            <span class="display-popover-label" :class="{ 'is-on': showLabels }">地区名</span>
+            <el-switch
+              :model-value="showLabels"
+              size="small"
+              @update:model-value="emit('update:showLabels', Boolean($event))"
+            />
+          </div>
+
+          <div class="display-popover-item">
+            <span class="display-popover-label" :class="{ 'is-on': autoCenter }">居中跟随</span>
+            <el-switch
+              :model-value="autoCenter"
+              size="small"
+              @update:model-value="emit('update:autoCenter', Boolean($event))"
+            />
+          </div>
+        </div>
+      </Transition>
+
+      <div class="display-dock-bar">
+        <button
+          type="button"
+          class="legend-item legend-toggle"
+          :class="{ 'is-active is-pmc': showPoints && showPmcExtracts, 'is-off': !showPoints || !showPmcExtracts }"
+          :aria-pressed="showPoints && showPmcExtracts"
+          title="点击切换显示 PMC 撤离点"
+          @click="togglePmcFilter"
+        >
+          <i class="dot dot-pmc" />PMC
+        </button>
+        <button
+          type="button"
+          class="legend-item legend-toggle"
+          :class="{ 'is-active is-scav': showPoints && showScavExtracts, 'is-off': !showPoints || !showScavExtracts }"
+          :aria-pressed="showPoints && showScavExtracts"
+          title="点击切换显示 Scav 撤离点"
+          @click="toggleScavFilter"
+        >
+          <i class="dot dot-scav" />SCAV
+        </button>
+        <span
+          class="legend-item legend-static"
+          :class="{ 'is-off': !showPoints || (!showPmcExtracts && !showScavExtracts) }"
+          title="通用撤离点在开启 PMC 或 SCAV 时自动显示"
+        >
+          <i class="dot dot-shared" />通用
+        </span>
+        <span
+          class="legend-item legend-static"
+          :class="{ 'is-off': !showPoints }"
+          title="转移点随「撤离 / 转移」开关显示"
+        >
+          <i class="diamond" />转移
+        </span>
+
+        <span class="dock-divider" aria-hidden="true" />
+
+        <button
+          type="button"
+          class="dock-more-btn"
+          :class="{ 'is-open': displayMenuOpen }"
+          :aria-expanded="displayMenuOpen"
+          aria-label="更多显示选项"
+          title="更多显示选项"
+          @click="displayMenuOpen = !displayMenuOpen"
+        >
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <line x1="4" y1="21" x2="4" y2="14" />
+            <line x1="4" y1="10" x2="4" y2="3" />
+            <line x1="12" y1="21" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12" y2="3" />
+            <line x1="20" y1="21" x2="20" y2="16" />
+            <line x1="20" y1="12" x2="20" y2="3" />
+            <line x1="1" y1="14" x2="7" y2="14" />
+            <line x1="9" y1="8" x2="15" y2="8" />
+            <line x1="17" y1="16" x2="23" y2="16" />
+          </svg>
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -914,39 +1031,110 @@ defineExpose({
   box-shadow: 0 0 6px var(--tarkov-gold);
 }
 
-.points-legend {
+.display-dock {
   position: absolute;
   right: 16px;
   bottom: 16px;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  background: rgba(24, 27, 34, 0.88);
-  border: 1px solid var(--tarkov-border);
-  backdrop-filter: blur(8px);
-  font-size: 12px;
-  color: var(--tarkov-text-muted);
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
   z-index: 15;
   pointer-events: auto;
 }
 
+.display-popover {
+  width: 204px;
+  padding: 10px 10px 8px;
+  border-radius: 10px;
+  background: rgba(24, 27, 34, 0.96);
+  border: 1px solid var(--tarkov-border);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.display-popover-header {
+  padding: 0 4px 6px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--tarkov-border);
+  font-size: 12px;
+  color: var(--tarkov-text-muted);
+}
+
+.display-popover-item {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+  border-radius: var(--tarkov-radius);
+  transition: background-color 0.15s ease;
+}
+
+.display-popover-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.display-popover-label {
+  font-size: 12px;
+  color: var(--tarkov-text-muted);
+}
+
+.display-popover-label.is-on {
+  color: var(--tarkov-text-primary);
+}
+
+.display-pop-enter-active,
+.display-pop-leave-active {
+  transition: opacity 0.15s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.display-pop-enter-from,
+.display-pop-leave-to {
+  opacity: 0;
+  transform: translateY(6px) scale(0.97);
+}
+
+.display-dock-bar {
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 5px 0 6px;
+  border-radius: 999px;
+  background: rgba(24, 27, 34, 0.9);
+  border: 1px solid var(--tarkov-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(10px);
+  font-size: 12px;
+  color: var(--tarkov-text-muted);
+}
+
 .legend-item {
+  height: 24px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  transition: opacity 0.15s ease, color 0.15s ease;
+  padding: 0 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.legend-static {
+  padding: 0 6px;
+  color: var(--tarkov-text-primary);
 }
 
 .legend-toggle {
   appearance: none;
   background: transparent;
   border: none;
-  padding: 2px 5px;
-  margin: -2px -5px;
-  border-radius: 5px;
   font: inherit;
+  font-weight: 500;
   color: var(--tarkov-text-primary);
   cursor: pointer;
 }
@@ -955,17 +1143,63 @@ defineExpose({
   background: rgba(255, 255, 255, 0.08);
 }
 
+.legend-toggle.is-active.is-pmc {
+  background: rgba(34, 197, 94, 0.14);
+  color: #4ade80;
+}
+
+.legend-toggle.is-active.is-scav {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+
 .legend-item.is-off {
   opacity: 0.4;
   color: var(--tarkov-text-muted);
+}
+
+.legend-toggle.is-off {
   text-decoration: line-through;
 }
 
+.dock-divider {
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: var(--tarkov-border);
+  flex-shrink: 0;
+}
+
+.dock-more-btn {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--tarkov-text-muted);
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.dock-more-btn:hover {
+  color: var(--tarkov-text-primary);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.dock-more-btn.is-open {
+  color: var(--tarkov-gold);
+  background: var(--tarkov-gold-soft);
+}
+
 .dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   display: inline-block;
+  flex-shrink: 0;
 }
 
 .dot-pmc {
@@ -981,11 +1215,12 @@ defineExpose({
 }
 
 .diamond {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   background-color: #c084fc;
   transform: rotate(45deg);
   display: inline-block;
+  flex-shrink: 0;
 }
 
 .player-pulse {
@@ -1039,7 +1274,7 @@ defineExpose({
 }
 
 .layer-switcher.is-shifted {
-  left: calc(clamp(268px, 24vw, 312px) + 24px);
+  left: calc(clamp(296px, 25vw, 326px) + 24px);
 }
 
 .layer-btn {

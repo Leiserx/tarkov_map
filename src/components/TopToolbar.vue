@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
 import {
-  ArrowDown,
   Close,
   CopyDocument,
   Minus,
@@ -10,18 +8,15 @@ import {
   UserFilled,
 } from '@element-plus/icons-vue';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import type { ScreenshotCoord, TarkovMapConfig, TeamRoomState, WatcherStatus } from '@/types';
+import pkg from '../../package.json';
+import type { TarkovMapConfig, TeamRoomState, WatcherStatus } from '@/types';
 
-const props = defineProps<{
+const appVersion = `v${pkg.version}`;
+
+defineProps<{
   maps: TarkovMapConfig[];
   selectedMapId: string;
   autoSwitchMapByLog: boolean;
-  autoCenterOnCoord: boolean;
-  showLabels: boolean;
-  showPoints: boolean;
-  showPmcExtracts: boolean;
-  showScavExtracts: boolean;
-  latestCoord: ScreenshotCoord | null;
   watcherStatus: WatcherStatus;
   screenshotDir: string;
   teamState: TeamRoomState;
@@ -32,17 +27,10 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:selectedMapId', val: string): void;
   (e: 'update:autoSwitchMapByLog', val: boolean): void;
-  (e: 'update:autoCenterOnCoord', val: boolean): void;
-  (e: 'update:showLabels', val: boolean): void;
-  (e: 'update:showPoints', val: boolean): void;
-  (e: 'update:showPmcExtracts', val: boolean): void;
-  (e: 'update:showScavExtracts', val: boolean): void;
   (e: 'openSettings'): void;
   (e: 'openGamma'): void;
   (e: 'openTeam'): void;
 }>();
-
-const displayMenuOpen = ref(false);
 
 const appWindow =
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -60,27 +48,13 @@ function handleToggleMaximize() {
 function handleClose() {
   void appWindow?.close();
 }
-
-const pad = (n: number) => String(n).padStart(2, '0');
-
-const lastUpdateFull = computed(() => {
-  if (!props.latestCoord) return '';
-  const d = new Date(props.latestCoord.timestamp * 1000);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-});
-
-const lastUpdateShort = computed(() => {
-  if (!props.latestCoord) return '';
-  const d = new Date(props.latestCoord.timestamp * 1000);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-});
 </script>
 
 <template>
   <header class="top-toolbar" data-tauri-drag-region>
     <div class="toolbar-main" data-tauri-drag-region>
       <div class="toolbar-left" data-tauri-drag-region>
-        <div class="brand-badge" data-tauri-drag-region>TKFMAP</div>
+        <div class="brand-badge mono-text" :title="`TarkovMap ${appVersion}`" data-tauri-drag-region>{{ appVersion }}</div>
 
         <el-select
           :model-value="selectedMapId"
@@ -120,114 +94,7 @@ const lastUpdateShort = computed(() => {
         </div>
       </div>
 
-      <div v-if="latestCoord" class="toolbar-center mono-text" data-tauri-drag-region>
-        <span class="coord-item update-full"><b>定位更新</b>{{ lastUpdateFull }}</span>
-        <span class="coord-item update-short">{{ lastUpdateShort }}</span>
-      </div>
-
       <div class="toolbar-right">
-        <el-popover
-          v-model:visible="displayMenuOpen"
-          trigger="click"
-          placement="bottom-end"
-          :width="210"
-          :show-arrow="false"
-          :offset="6"
-          popper-class="tkfmap-display-popover"
-        >
-          <template #reference>
-            <button
-              type="button"
-              class="toolbar-chip"
-              :class="{ 'is-active': displayMenuOpen }"
-              :aria-expanded="displayMenuOpen"
-              aria-label="地图显示选项"
-            >
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                aria-hidden="true"
-              >
-                <line x1="4" y1="21" x2="4" y2="14" />
-                <line x1="4" y1="10" x2="4" y2="3" />
-                <line x1="12" y1="21" x2="12" y2="12" />
-                <line x1="12" y1="8" x2="12" y2="3" />
-                <line x1="20" y1="21" x2="20" y2="16" />
-                <line x1="20" y1="12" x2="20" y2="3" />
-                <line x1="1" y1="14" x2="7" y2="14" />
-                <line x1="9" y1="8" x2="15" y2="8" />
-                <line x1="17" y1="16" x2="23" y2="16" />
-              </svg>
-              <span>显示</span>
-              <el-icon :size="11" class="caret-icon" :class="{ 'is-open': displayMenuOpen }">
-                <ArrowDown />
-              </el-icon>
-            </button>
-          </template>
-
-          <div class="display-menu">
-            <div class="display-menu-header">
-              <span>地图显示层</span>
-              <span v-if="latestCoord" class="display-menu-time mono-text">{{ lastUpdateShort }}</span>
-            </div>
-
-            <div class="display-menu-item">
-              <span class="display-menu-label" :class="{ 'is-on': showPoints }">撤离/转移</span>
-              <el-switch
-                :model-value="showPoints"
-                size="small"
-                @update:model-value="emit('update:showPoints', Boolean($event))"
-              />
-            </div>
-
-            <div v-if="showPoints" class="display-menu-sub">
-              <div class="display-menu-item display-menu-subitem">
-                <span class="display-menu-label display-menu-faction" :class="{ 'is-on': showPmcExtracts }">
-                  <i class="faction-dot faction-pmc" />PMC 撤离
-                </span>
-                <el-switch
-                  :model-value="showPmcExtracts"
-                  size="small"
-                  @update:model-value="emit('update:showPmcExtracts', Boolean($event))"
-                />
-              </div>
-              <div class="display-menu-item display-menu-subitem">
-                <span class="display-menu-label display-menu-faction" :class="{ 'is-on': showScavExtracts }">
-                  <i class="faction-dot faction-scav" />Scav 撤离
-                </span>
-                <el-switch
-                  :model-value="showScavExtracts"
-                  size="small"
-                  @update:model-value="emit('update:showScavExtracts', Boolean($event))"
-                />
-              </div>
-            </div>
-
-            <div class="display-menu-item">
-              <span class="display-menu-label" :class="{ 'is-on': showLabels }">地区名</span>
-              <el-switch
-                :model-value="showLabels"
-                size="small"
-                @update:model-value="emit('update:showLabels', Boolean($event))"
-              />
-            </div>
-
-            <div class="display-menu-item">
-              <span class="display-menu-label" :class="{ 'is-on': autoCenterOnCoord }">居中跟随</span>
-              <el-switch
-                :model-value="autoCenterOnCoord"
-                size="small"
-                @update:model-value="emit('update:autoCenterOnCoord', Boolean($event))"
-              />
-            </div>
-          </div>
-        </el-popover>
-
         <template v-if="!isBrowserMode">
           <el-tooltip
             :content="
@@ -402,14 +269,6 @@ const lastUpdateShort = computed(() => {
   border-color: rgba(212, 163, 89, 0.45);
 }
 
-.caret-icon {
-  transition: transform 0.15s ease;
-}
-
-.caret-icon.is-open {
-  transform: rotate(180deg);
-}
-
 .chip-dot {
   width: 7px;
   height: 7px;
@@ -435,110 +294,8 @@ const lastUpdateShort = computed(() => {
   background-color: #6b7280;
 }
 
-.toolbar-center {
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-  font-size: 12px;
-  color: var(--tarkov-text-primary);
-  background: var(--tarkov-bg-control);
-  border-radius: var(--tarkov-radius);
-  border: 1px solid var(--tarkov-border);
-  white-space: nowrap;
-  flex-shrink: 1;
-  min-width: 0;
-}
-
-.coord-item b {
-  color: var(--tarkov-gold);
-  font-weight: 600;
-  margin-right: 4px;
-}
-
-.label-auto-short,
-.update-short {
+.label-auto-short {
   display: none;
-}
-
-.display-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.display-menu-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 4px 6px;
-  margin-bottom: 2px;
-  border-bottom: 1px solid var(--tarkov-border);
-  font-size: 12px;
-  color: var(--tarkov-text-muted);
-}
-
-.display-menu-time {
-  color: var(--tarkov-gold);
-}
-
-.display-menu-item {
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 6px;
-  border-radius: var(--tarkov-radius);
-  transition: background-color 0.15s ease;
-}
-
-.display-menu-item:hover {
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.display-menu-label {
-  font-size: 12px;
-  color: var(--tarkov-text-muted);
-}
-
-.display-menu-label.is-on {
-  color: var(--tarkov-text-primary);
-}
-
-.display-menu-sub {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-left: 8px;
-  padding-left: 8px;
-  border-left: 1px solid var(--tarkov-border);
-}
-
-.display-menu-subitem {
-  height: 26px;
-}
-
-.display-menu-faction {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.faction-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  display: inline-block;
-  flex-shrink: 0;
-}
-
-.faction-pmc {
-  background-color: #22c55e;
-}
-
-.faction-scav {
-  background-color: #f59e0b;
 }
 
 .window-controls {
@@ -575,17 +332,7 @@ const lastUpdateShort = computed(() => {
 }
 
 /* 响应式逐级精简次要文案，保证全窗口尺寸下核心按钮与窗口控制按钮始终可见 */
-@media (max-width: 1120px) {
-  .update-full {
-    display: none;
-  }
-  .update-short {
-    display: inline;
-  }
-}
-
 @media (max-width: 960px) {
-  .toolbar-center,
   .label-auto-full,
   .chip-text-md {
     display: none;
