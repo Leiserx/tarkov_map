@@ -3,8 +3,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import Panzoom, { type PanzoomObject } from '@panzoom/panzoom';
 import { worldPointToSvg, worldToSvgPosition } from '@/composables/useMapTransform';
 import mapLabelsJson from '@/data/map-labels.json';
-import mapPointsJson from '@/data/map-points.json';
 import type {
+  MapDataMode,
   MapLabelItem,
   MapObjectiveLocation,
   MapPointsData,
@@ -20,12 +20,23 @@ const props = defineProps<{
   autoCenter: boolean;
   showLabels: boolean;
   showPoints: boolean;
+  showPmcExtracts: boolean;
+  showScavExtracts: boolean;
+  mapDataMode: MapDataMode;
+  mapPoints: Record<string, MapPointsData>;
+  objectivesPanelOpen?: boolean;
   playerName: string;
   teammates: TeamMemberInfo[];
   objectiveLocations: MapObjectiveLocation[];
+  objectiveNames?: Record<string, string>;
   focusedObjectives: MapObjectiveLocation[] | null;
 }>();
-const emit = defineEmits<{ objectiveDetails: [locationId: string] }>();
+const emit = defineEmits<{
+  objectiveDetails: [locationId: string];
+  'update:showPmcExtracts': [val: boolean];
+  'update:showScavExtracts': [val: boolean];
+  'update:mapDataMode': [mode: MapDataMode];
+}>();
 
 const viewportRef = ref<HTMLElement | null>(null);
 const stageRef = ref<HTMLElement | null>(null);
@@ -75,14 +86,20 @@ function projectObjective([x, z]: number[]) {
 }
 
 const renderedObjectives = computed(() =>
-  props.objectiveLocations.map((location) => ({
-    ...location,
-    ...projectObjective(location.position),
-    polygon: location.area?.map((vertex) => {
-      const { svgX, svgY } = projectObjective(vertex);
-      return `${svgX},${svgY}`;
-    }).join(' '),
-  }))
+  props.objectiveLocations.map((location) => {
+    const rawName = props.objectiveNames?.[location.id] ?? '';
+    const shortName = rawName.length > 10 ? `${rawName.slice(0, 10)}…` : rawName;
+    return {
+      ...location,
+      entryName: rawName,
+      shortName,
+      ...projectObjective(location.position),
+      polygon: location.area?.map((vertex) => {
+        const { svgX, svgY } = projectObjective(vertex);
+        return `${svgX},${svgY}`;
+      }).join(' '),
+    };
+  })
 );
 
 /**
@@ -128,7 +145,7 @@ const renderedPoints = computed(() => {
   if (!props.showPoints || svgWidth.value <= 0 || svgHeight.value <= 0) {
     return { extracts: [], transits: [] };
   }
-  const data = (mapPointsJson as Record<string, MapPointsData>)[mapConfig.id];
+  const data = props.mapPoints[mapConfig.id];
   if (!data) return { extracts: [], transits: [] };
 
   const factionColor: Record<string, string> = {
@@ -137,23 +154,29 @@ const renderedPoints = computed(() => {
     shared: '#38BDF8',
   };
 
-  const extracts = (data.extracts ?? []).map((item) => {
-    const { svgX, svgY } = worldPointToSvg(
-      item.position[0],
-      item.position[1],
-      mapConfig,
-      svgWidth.value,
-      svgHeight.value
-    );
-    return {
-      name: item.name,
-      faction: item.faction,
-      color: factionColor[item.faction] ?? factionColor.shared,
-      svgX,
-      svgY,
-      isActiveLayer: item.layerId === activeLayerId.value,
-    };
-  });
+  const extracts = (data.extracts ?? [])
+    .filter((item) => {
+      if (item.faction === 'pmc') return props.showPmcExtracts;
+      if (item.faction === 'scav') return props.showScavExtracts;
+      return props.showPmcExtracts || props.showScavExtracts;
+    })
+    .map((item) => {
+      const { svgX, svgY } = worldPointToSvg(
+        item.position[0],
+        item.position[1],
+        mapConfig,
+        svgWidth.value,
+        svgHeight.value
+      );
+      return {
+        name: item.name,
+        faction: item.faction,
+        color: factionColor[item.faction] ?? factionColor.shared,
+        svgX,
+        svgY,
+        isActiveLayer: item.layerId === activeLayerId.value,
+      };
+    });
 
   const transits = (data.transits ?? []).map((item) => {
     const { svgX, svgY } = worldPointToSvg(
@@ -518,16 +541,17 @@ defineExpose({
           @keydown.space.prevent="emit('objectiveDetails', location.id)"
         >
           <polygon v-if="location.polygon" :points="location.polygon" class="objective-area">
-            <title>{{ location.title }}</title>
+            <title>{{ location.entryName ? `${location.entryName} · ` : '' }}{{ location.title }}</title>
           </polygon>
-          <circle
-            :cx="location.svgX"
-            :cy="location.svgY"
-            :r="5 * markerScale"
-            class="objective-pin"
-          >
-            <title>{{ location.title }}</title>
-          </circle>
+          <g :transform="`translate(${location.svgX}, ${location.svgY}) scale(${markerScale})`">
+            <circle cx="0" cy="0" r="5" class="objective-pin">
+              <title>{{ location.entryName ? `${location.entryName} · ` : '' }}{{ location.title }}</title>
+            </circle>
+            <text v-if="location.shortName" x="8" y="0" class="objective-label">
+              <title>{{ location.entryName ? `${location.entryName} · ` : '' }}{{ location.title }}</title>
+              {{ location.shortName }}
+            </text>
+          </g>
         </g>
         <g v-if="showLabels && renderedLabels.length > 0" class="map-labels-layer">
           <g
@@ -551,12 +575,12 @@ defineExpose({
           <!-- 撤离点标记 (PMC / Scav / 通用) -->
           <g
             v-for="(ext, idx) in renderedPoints.extracts"
-            :key="`${mapConfig.id}-ext-${idx}`"
+            :key="`${mapConfig.id}-ext-${ext.faction}-${ext.name}-${idx}`"
             :transform="`translate(${ext.svgX}, ${ext.svgY}) scale(${markerScale})`"
             :opacity="ext.isActiveLayer ? 1 : 0.6"
           >
-            <circle cx="0" cy="0" r="5" :fill="ext.color" stroke="#0F1115" stroke-width="1.6" />
-            <text x="9" y="0" class="point-label" :fill="ext.color">
+            <circle cx="0" cy="0" r="4" :fill="ext.color" stroke="#0F1115" stroke-width="1.4" />
+            <text x="7" y="0" class="point-label" :fill="ext.color">
               {{ ext.name }}
             </text>
           </g>
@@ -569,12 +593,12 @@ defineExpose({
             :opacity="tr.isActiveLayer ? 1 : 0.6"
           >
             <polygon
-              points="0,-6 6,0 0,6 -6,0"
+              points="0,-5 5,0 0,5 -5,0"
               fill="#C084FC"
               stroke="#0F1115"
-              stroke-width="1.5"
+              stroke-width="1.3"
             />
-            <text x="9" y="0" class="point-label" fill="#E9D5FF">
+            <text x="7" y="0" class="point-label" fill="#E9D5FF">
               {{ tr.description }}
             </text>
           </g>
@@ -633,6 +657,7 @@ defineExpose({
     <div
       v-if="mapConfig.layers.length > 1"
       class="layer-switcher"
+      :class="{ 'is-shifted': objectivesPanelOpen }"
       title="按住 Ctrl + 滚轮可快速切换楼层图层"
       @wheel.stop
     >
@@ -648,11 +673,59 @@ defineExpose({
       </button>
     </div>
 
-    <!-- 撤离/转移图例 -->
+    <!-- 右上角地图类型悬浮胶囊（永久服 / 赛季服） -->
+    <div class="mode-pill" role="group" aria-label="地图类型切换">
+      <button
+        type="button"
+        class="mode-pill-btn"
+        :class="{ 'is-active is-regular': mapDataMode === 'regular' }"
+        :aria-pressed="mapDataMode === 'regular'"
+        title="切换到永久服撤离点数据"
+        @click="emit('update:mapDataMode', 'regular')"
+      >
+        <i class="mode-dot" />永久服
+      </button>
+      <button
+        type="button"
+        class="mode-pill-btn"
+        :class="{ 'is-active is-season': mapDataMode === 'pvp-season' }"
+        :aria-pressed="mapDataMode === 'pvp-season'"
+        title="切换到赛季服撤离点数据"
+        @click="emit('update:mapDataMode', 'pvp-season')"
+      >
+        <i class="mode-dot" />赛季服
+      </button>
+    </div>
+
+    <!-- 撤离/转移图例（PMC/Scav 支持点击切换显隐） -->
     <div v-if="showPoints" class="points-legend">
-      <span class="legend-item"><i class="dot dot-pmc" />PMC 撤离</span>
-      <span class="legend-item"><i class="dot dot-scav" />Scav 撤离</span>
-      <span class="legend-item"><i class="dot dot-shared" />通用撤离</span>
+      <button
+        type="button"
+        class="legend-item legend-toggle"
+        :class="{ 'is-off': !showPmcExtracts }"
+        :aria-pressed="showPmcExtracts"
+        title="点击切换显示 PMC 撤离点"
+        @click="emit('update:showPmcExtracts', !showPmcExtracts)"
+      >
+        <i class="dot dot-pmc" />PMC 撤离
+      </button>
+      <button
+        type="button"
+        class="legend-item legend-toggle"
+        :class="{ 'is-off': !showScavExtracts }"
+        :aria-pressed="showScavExtracts"
+        title="点击切换显示 Scav 撤离点"
+        @click="emit('update:showScavExtracts', !showScavExtracts)"
+      >
+        <i class="dot dot-scav" />Scav 撤离
+      </button>
+      <span
+        class="legend-item"
+        :class="{ 'is-off': !showPmcExtracts && !showScavExtracts }"
+        title="通用撤离点在开启 PMC 或 Scav 时自动显示"
+      >
+        <i class="dot dot-shared" />通用撤离
+      </span>
       <span class="legend-item"><i class="diamond" />转移点</span>
     </div>
   </div>
@@ -710,6 +783,20 @@ defineExpose({
 .objective-area { fill: #e9a63c40; pointer-events: visibleStroke; }
 .objective-pin { fill: #7a4e22; pointer-events: visiblePainted; }
 
+.objective-label {
+  font-size: 10px;
+  font-weight: 600;
+  fill: #fde68a;
+  stroke: rgba(10, 12, 16, 0.94);
+  stroke-width: 2.6px;
+  paint-order: stroke fill;
+  stroke-linejoin: round;
+  dominant-baseline: central;
+  letter-spacing: 0.01em;
+  pointer-events: visiblePainted;
+  cursor: pointer;
+}
+
 .map-area-label {
   font-size: 11px;
   fill: #f3f4f6;
@@ -724,11 +811,11 @@ defineExpose({
 }
 
 .point-label {
-  font-size: 14px;
+  font-size: 11px;
   font-weight: 600;
   dominant-baseline: central;
-  stroke: rgba(10, 12, 16, 0.95);
-  stroke-width: 3.4px;
+  stroke: rgba(10, 12, 16, 0.94);
+  stroke-width: 2.6px;
   paint-order: stroke fill;
   stroke-linejoin: round;
 }
@@ -755,6 +842,78 @@ defineExpose({
   stroke-linejoin: round;
 }
 
+.mode-pill {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(24, 27, 34, 0.88);
+  border: 1px solid var(--tarkov-border);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(10px);
+  z-index: 15;
+}
+
+.mode-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--tarkov-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.mode-pill-btn:hover {
+  color: var(--tarkov-text-primary);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.mode-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6b7280;
+  transition: all 0.15s ease;
+}
+
+.mode-pill-btn.is-active {
+  font-weight: 600;
+}
+
+.mode-pill-btn.is-active.is-regular {
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.4);
+}
+
+.mode-pill-btn.is-active.is-regular .mode-dot {
+  background: #22c55e;
+  box-shadow: 0 0 6px #22c55e;
+}
+
+.mode-pill-btn.is-active.is-season {
+  color: var(--tarkov-gold);
+  background: var(--tarkov-gold-soft);
+  border-color: rgba(212, 163, 89, 0.45);
+}
+
+.mode-pill-btn.is-active.is-season .mode-dot {
+  background: var(--tarkov-gold);
+  box-shadow: 0 0 6px var(--tarkov-gold);
+}
+
 .points-legend {
   position: absolute;
   right: 16px;
@@ -770,13 +929,36 @@ defineExpose({
   font-size: 12px;
   color: var(--tarkov-text-muted);
   z-index: 15;
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .legend-item {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.legend-toggle {
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 2px 5px;
+  margin: -2px -5px;
+  border-radius: 5px;
+  font: inherit;
+  color: var(--tarkov-text-primary);
+  cursor: pointer;
+}
+
+.legend-toggle:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.legend-item.is-off {
+  opacity: 0.4;
+  color: var(--tarkov-text-muted);
+  text-decoration: line-through;
 }
 
 .dot {
@@ -853,6 +1035,11 @@ defineExpose({
   border: 1px solid var(--tarkov-border);
   backdrop-filter: blur(8px);
   z-index: 15;
+  transition: left 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.layer-switcher.is-shifted {
+  left: calc(clamp(268px, 24vw, 312px) + 24px);
 }
 
 .layer-btn {

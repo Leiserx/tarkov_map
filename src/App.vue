@@ -12,13 +12,20 @@ import TeamModal from '@/components/TeamModal.vue';
 import { useTauriEvents } from '@/composables/useTauriEvents';
 import { TARKOV_MAPS, getMapById } from '@/data/maps.config';
 import mapObjectives from '@/data/map-objectives.json';
+import mapPointsJson from '@/data/map-points.json';
+import mapPointsSeasonJson from '@/data/map-points-season.json';
 import reserveObjectives from '@/data/reserve-objectives.json';
 import type {
   AppSettings,
   LanServerStatus,
   LanSnapshot,
+  MapDataMode,
   MapObjectiveEntry,
   MapObjectiveLocation,
+  MapObjectivesCache,
+  MapPointsCache,
+  MapPointsCaches,
+  MapPointsData,
   ScreenshotCoord,
   ServerConnectionStatus,
   ServerRoomSummary,
@@ -38,6 +45,30 @@ const namePromptVisible = ref(false);
 const nameInput = ref('');
 const showLabels = ref(true);
 const showPoints = ref(true);
+const showPmcExtractsKey = 'tkfmap.extracts.showPmc';
+const showScavExtractsKey = 'tkfmap.extracts.showScav';
+const showPmcExtracts = ref(true);
+const showScavExtracts = ref(true);
+try {
+  showPmcExtracts.value = localStorage.getItem(showPmcExtractsKey) !== 'false';
+  showScavExtracts.value = localStorage.getItem(showScavExtractsKey) !== 'false';
+} catch {
+  // Keep defaults when browser storage is unavailable.
+}
+watch(showPmcExtracts, (val) => {
+  try {
+    localStorage.setItem(showPmcExtractsKey, String(val));
+  } catch {
+    // Keep the preference for the current session.
+  }
+});
+watch(showScavExtracts, (val) => {
+  try {
+    localStorage.setItem(showScavExtractsKey, String(val));
+  } catch {
+    // Keep the preference for the current session.
+  }
+});
 const latestCoord = ref<ScreenshotCoord | null>(null);
 
 const settings = ref<AppSettings>({
@@ -45,6 +76,8 @@ const settings = ref<AppSettings>({
   lastServerAddr: '127.0.0.1:8765',
   lanShareEnabled: false,
   lanSharePort: 18765,
+  mapDataProxy: '',
+  mapDataGameMode: 'regular',
   screenshotDir: '',
   logsDir: '',
   autoDeleteScreenshot: false,
@@ -53,6 +86,19 @@ const settings = ref<AppSettings>({
   autoCenterOnCoord: true,
   lastSelectedMapId: 'customs',
 });
+
+const builtInRegularPoints = mapPointsJson as Record<string, MapPointsData>;
+const builtInSeasonPoints = mapPointsSeasonJson as Record<string, MapPointsData>;
+const mapPointsCaches = ref<MapPointsCaches>({ regular: null, pvpSeason: null });
+const syncingMapData = ref(false);
+const currentMapDataMode = computed<MapDataMode>(() =>
+  settings.value.mapDataGameMode === 'pvp-season' ? 'pvp-season' : 'regular'
+);
+const activeMapPoints = computed<Record<string, MapPointsData>>(() =>
+  currentMapDataMode.value === 'pvp-season'
+    ? (mapPointsCaches.value.pvpSeason?.points ?? builtInSeasonPoints)
+    : (mapPointsCaches.value.regular?.points ?? builtInRegularPoints)
+);
 
 const watcherStatus = ref<WatcherStatus>({
   screenshotWatching: false,
@@ -101,11 +147,16 @@ watch(objectivesCollapsed, (collapsed) => {
   }
 });
 
-const objectivesByMap: Record<string, MapObjectiveEntry[]> = {
+const builtInObjectivesByMap: Record<string, MapObjectiveEntry[]> = {
   ...mapObjectives as Record<string, MapObjectiveEntry[]>,
   reserve: reserveObjectives as MapObjectiveEntry[],
 };
-const objectiveEntries = computed(() => objectivesByMap[currentMap.value.id] ?? []);
+const objectivesCache = ref<MapObjectivesCache | null>(null);
+const syncingObjectives = ref(false);
+const objectivesByMap = computed<Record<string, MapObjectiveEntry[]>>(
+  () => objectivesCache.value?.objectives ?? builtInObjectivesByMap
+);
+const objectiveEntries = computed(() => objectivesByMap.value[currentMap.value.id] ?? []);
 const selectedObjectives = ref<MapObjectiveLocation[] | null>([]);
 const focusedObjectives = ref<MapObjectiveLocation[] | null>(null);
 const detailEntry = ref<MapObjectiveEntry | null>(null);
@@ -113,6 +164,15 @@ const detailLocation = ref<MapObjectiveLocation | null>(null);
 const visibleObjectives = computed(() =>
   selectedObjectives.value ?? objectiveEntries.value.flatMap((entry) => entry.locations)
 );
+const objectiveNameByLocationId = computed(() => {
+  const map: Record<string, string> = {};
+  for (const entry of objectiveEntries.value) {
+    for (const loc of entry.locations) {
+      map[loc.id] = entry.name;
+    }
+  }
+  return map;
+});
 
 watch(() => currentMap.value.id, () => {
   selectedObjectives.value = [];
@@ -214,6 +274,104 @@ function handleAutoCenterToggle(val: boolean) {
     return;
   }
   void persistSettings({ ...settings.value, autoCenterOnCoord: val });
+}
+
+function handleMapDataModeChange(mode: MapDataMode) {
+  if (mode === currentMapDataMode.value) return;
+  if (!isTauri) {
+    settings.value.mapDataGameMode = mode;
+    return;
+  }
+  void persistSettings({ ...settings.value, mapDataGameMode: mode });
+}
+
+async function handleSyncMapData(payload: { gameMode: MapDataMode; proxyUrl: string }) {
+  if (!isTauri) return;
+  syncingMapData.value = true;
+  try {
+    const trimmedProxy = payload.proxyUrl.trim();
+    const cache = await invoke<MapPointsCache>('sync_map_points', {
+      gameMode: payload.gameMode,
+      proxyUrl: trimmedProxy || null,
+      fallbackLabyrinth: builtInRegularPoints.labyrinth ?? null,
+    });
+    if (payload.gameMode === 'pvp-season') {
+      mapPointsCaches.value = { ...mapPointsCaches.value, pvpSeason: cache };
+    } else {
+      mapPointsCaches.value = { ...mapPointsCaches.value, regular: cache };
+    }
+    await persistSettings({
+      ...settings.value,
+      mapDataGameMode: payload.gameMode,
+      mapDataProxy: trimmedProxy,
+    });
+    const totalExtracts = Object.values(cache.points).reduce(
+      (sum, item) => sum + (item.extracts?.length ?? 0),
+      0
+    );
+    const modeLabel = payload.gameMode === 'pvp-season' ? '赛季服' : '永久服';
+    ElMessage.success(`已从 tarkov.dev 更新${modeLabel} ${totalExtracts} 个撤离点`);
+  } catch (err) {
+    ElMessage.error(`拉取地图数据失败：${String(err)}`);
+  } finally {
+    syncingMapData.value = false;
+  }
+}
+
+async function handleResetMapData(gameMode: MapDataMode) {
+  if (!isTauri) return;
+  try {
+    await invoke('reset_map_points_cache', { gameMode });
+    if (gameMode === 'pvp-season') {
+      mapPointsCaches.value = { ...mapPointsCaches.value, pvpSeason: null };
+    } else {
+      mapPointsCaches.value = { ...mapPointsCaches.value, regular: null };
+    }
+    const modeLabel = gameMode === 'pvp-season' ? '赛季服' : '永久服';
+    ElMessage.success(`已恢复${modeLabel}内置默认数据`);
+  } catch (err) {
+    ElMessage.error(`恢复内置数据失败：${String(err)}`);
+  }
+}
+
+async function handleSyncObjectives(payload: { proxyUrl: string }) {
+  if (!isTauri) return;
+  syncingObjectives.value = true;
+  try {
+    const trimmedProxy = payload.proxyUrl.trim();
+    const cache = await invoke<MapObjectivesCache>('sync_objectives_from_eftarkov', {
+      proxyUrl: trimmedProxy || null,
+      existing: builtInObjectivesByMap,
+    });
+    objectivesCache.value = cache;
+    if (trimmedProxy !== settings.value.mapDataProxy) {
+      await persistSettings({ ...settings.value, mapDataProxy: trimmedProxy });
+    }
+    let tasks = 0;
+    let stories = 0;
+    for (const list of Object.values(cache.objectives)) {
+      for (const entry of list) {
+        if (entry.kind === 'story') stories++;
+        else tasks++;
+      }
+    }
+    ElMessage.success(`已从 eftarkov.com 更新 ${tasks} 个任务、${stories} 个剧情`);
+  } catch (err) {
+    ElMessage.error(`拉取任务数据失败：${String(err)}`);
+  } finally {
+    syncingObjectives.value = false;
+  }
+}
+
+async function handleResetObjectives() {
+  if (!isTauri) return;
+  try {
+    await invoke('reset_objectives_cache');
+    objectivesCache.value = null;
+    ElMessage.success('已恢复内置默认任务与剧情数据');
+  } catch (err) {
+    ElMessage.error(`恢复内置任务失败：${String(err)}`);
+  }
 }
 
 async function handleCreateRoom() {
@@ -406,6 +564,8 @@ onMounted(async () => {
     teamState.value = await invoke<TeamRoomState>('get_team_state');
     serverStatus.value = await invoke<ServerConnectionStatus>('server_get_status');
     lanStatus.value = await invoke<LanServerStatus>('get_lan_status');
+    mapPointsCaches.value = await invoke<MapPointsCaches>('get_map_points_caches');
+    objectivesCache.value = await invoke<MapObjectivesCache | null>('get_objectives_cache');
     pushLanSnapshot();
     if (!settings.value.playerName?.trim()) {
       namePromptVisible.value = true;
@@ -443,6 +603,8 @@ async function submitInitialName() {
       :auto-center-on-coord="settings.autoCenterOnCoord"
       :show-labels="showLabels"
       :show-points="showPoints"
+      :show-pmc-extracts="showPmcExtracts"
+      :show-scav-extracts="showScavExtracts"
       :latest-coord="latestCoord"
       :watcher-status="watcherStatus"
       :screenshot-dir="settings.screenshotDir"
@@ -454,6 +616,8 @@ async function submitInitialName() {
       @update:auto-center-on-coord="handleAutoCenterToggle"
       @update:show-labels="showLabels = $event"
       @update:show-points="showPoints = $event"
+      @update:show-pmc-extracts="showPmcExtracts = $event"
+      @update:show-scav-extracts="showScavExtracts = $event"
       @open-settings="settingsVisible = true"
       @open-gamma="gammaVisible = true"
       @open-team="teamModalVisible = true"
@@ -475,10 +639,19 @@ async function submitInitialName() {
         :auto-center="settings.autoCenterOnCoord"
         :show-labels="showLabels"
         :show-points="showPoints"
+        :show-pmc-extracts="showPmcExtracts"
+        :show-scav-extracts="showScavExtracts"
+        :map-data-mode="currentMapDataMode"
+        :map-points="activeMapPoints"
+        :objectives-panel-open="currentMap.id in objectivesByMap && !objectivesCollapsed"
         :player-name="settings.playerName"
         :teammates="teammates"
         :objective-locations="visibleObjectives"
+        :objective-names="objectiveNameByLocationId"
         :focused-objectives="focusedObjectives"
+        @update:show-pmc-extracts="showPmcExtracts = $event"
+        @update:show-scav-extracts="showScavExtracts = $event"
+        @update:map-data-mode="handleMapDataModeChange"
         @objective-details="openObjectiveLocation"
       />
     </main>
@@ -497,7 +670,18 @@ async function submitInitialName() {
       v-model:visible="settingsVisible"
       :settings="settings"
       :lan-status="lanStatus"
+      :map-points-caches="mapPointsCaches"
+      :built-in-regular-points="builtInRegularPoints"
+      :built-in-season-points="builtInSeasonPoints"
+      :syncing-map-data="syncingMapData"
+      :objectives-cache="objectivesCache"
+      :active-objectives="objectivesByMap"
+      :syncing-objectives="syncingObjectives"
       @save="persistSettings"
+      @sync-map-data="handleSyncMapData"
+      @reset-map-data="handleResetMapData"
+      @sync-objectives="handleSyncObjectives"
+      @reset-objectives="handleResetObjectives"
     />
 
     <TeamModal

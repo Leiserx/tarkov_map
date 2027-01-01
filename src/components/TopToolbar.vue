@@ -19,6 +19,8 @@ const props = defineProps<{
   autoCenterOnCoord: boolean;
   showLabels: boolean;
   showPoints: boolean;
+  showPmcExtracts: boolean;
+  showScavExtracts: boolean;
   latestCoord: ScreenshotCoord | null;
   watcherStatus: WatcherStatus;
   screenshotDir: string;
@@ -33,6 +35,8 @@ const emit = defineEmits<{
   (e: 'update:autoCenterOnCoord', val: boolean): void;
   (e: 'update:showLabels', val: boolean): void;
   (e: 'update:showPoints', val: boolean): void;
+  (e: 'update:showPmcExtracts', val: boolean): void;
+  (e: 'update:showScavExtracts', val: boolean): void;
   (e: 'openSettings'): void;
   (e: 'openGamma'): void;
   (e: 'openTeam'): void;
@@ -179,6 +183,29 @@ const lastUpdateShort = computed(() => {
                 size="small"
                 @update:model-value="emit('update:showPoints', Boolean($event))"
               />
+            </div>
+
+            <div v-if="showPoints" class="display-menu-sub">
+              <div class="display-menu-item display-menu-subitem">
+                <span class="display-menu-label display-menu-faction" :class="{ 'is-on': showPmcExtracts }">
+                  <i class="faction-dot faction-pmc" />PMC 撤离
+                </span>
+                <el-switch
+                  :model-value="showPmcExtracts"
+                  size="small"
+                  @update:model-value="emit('update:showPmcExtracts', Boolean($event))"
+                />
+              </div>
+              <div class="display-menu-item display-menu-subitem">
+                <span class="display-menu-label display-menu-faction" :class="{ 'is-on': showScavExtracts }">
+                  <i class="faction-dot faction-scav" />Scav 撤离
+                </span>
+                <el-switch
+                  :model-value="showScavExtracts"
+                  size="small"
+                  @update:model-value="emit('update:showScavExtracts', Boolean($event))"
+                />
+              </div>
             </div>
 
             <div class="display-menu-item">
@@ -477,6 +504,41 @@ const lastUpdateShort = computed(() => {
 
 .display-menu-label.is-on {
   color: var(--tarkov-text-primary);
+}
+
+.display-menu-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--tarkov-border);
+}
+
+.display-menu-subitem {
+  height: 26px;
+}
+
+.display-menu-faction {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.faction-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.faction-pmc {
+  background-color: #22c55e;
+}
+
+.faction-scav {
+  background-color: #f59e0b;
 }
 
 .window-controls {
