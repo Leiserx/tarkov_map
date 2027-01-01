@@ -1,6 +1,6 @@
 [package]
 name = "tkfmap"
-version = "0.1.0"
+version = "1.0.5"
 description = "Escape from Tarkov SVG Map Position Tracker"
 authors = ["TarkovMap"]
 edition = "2021"
