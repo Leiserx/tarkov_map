@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import Panzoom, { type PanzoomObject } from '@panzoom/panzoom';
+import DisplayDock from '@/components/DisplayDock.vue';
 import { worldPointToSvg, worldToSvgPosition } from '@/composables/useMapTransform';
+import { TARKOV_MAPS } from '@/data/maps.config';
 import mapLabelsJson from '@/data/map-labels.json';
 import type {
   MapDataMode,
@@ -22,6 +24,7 @@ const props = defineProps<{
   showPoints: boolean;
   showPmcExtracts: boolean;
   showScavExtracts: boolean;
+  showTransits: boolean;
   mapDataMode: MapDataMode;
   mapPoints: Record<string, MapPointsData>;
   objectivesPanelOpen?: boolean;
@@ -38,14 +41,13 @@ const emit = defineEmits<{
   'update:showPoints': [val: boolean];
   'update:showPmcExtracts': [val: boolean];
   'update:showScavExtracts': [val: boolean];
+  'update:showTransits': [val: boolean];
   'update:mapDataMode': [mode: MapDataMode];
 }>();
 
 const viewportRef = ref<HTMLElement | null>(null);
 const stageRef = ref<HTMLElement | null>(null);
 const svgLayerRef = ref<HTMLElement | null>(null);
-const displayDockRef = ref<HTMLElement | null>(null);
-const displayMenuOpen = ref(false);
 
 const svgContent = ref('');
 const svgWidth = ref(1000);
@@ -183,21 +185,23 @@ const renderedPoints = computed(() => {
       };
     });
 
-  const transits = (data.transits ?? []).map((item) => {
-    const { svgX, svgY } = worldPointToSvg(
-      item.position[0],
-      item.position[1],
-      mapConfig,
-      svgWidth.value,
-      svgHeight.value
-    );
-    return {
-      description: item.description,
-      svgX,
-      svgY,
-      isActiveLayer: item.layerId === activeLayerId.value,
-    };
-  });
+  const transits = props.showTransits
+    ? (data.transits ?? []).map((item) => {
+        const { svgX, svgY } = worldPointToSvg(
+          item.position[0],
+          item.position[1],
+          mapConfig,
+          svgWidth.value,
+          svgHeight.value
+        );
+        return {
+          description: item.description,
+          svgX,
+          svgY,
+          isActiveLayer: item.layerId === activeLayerId.value,
+        };
+      })
+    : [];
 
   return { extracts, transits };
 });
@@ -482,36 +486,38 @@ watch(
   }
 );
 
-function togglePmcFilter() {
-  if (!props.showPoints) {
-    emit('update:showPoints', true);
-    emit('update:showPmcExtracts', true);
-    return;
-  }
-  emit('update:showPmcExtracts', !props.showPmcExtracts);
-}
+let prefetchCancelled = false;
+let prefetchTimer: number | null = null;
 
-function toggleScavFilter() {
-  if (!props.showPoints) {
-    emit('update:showPoints', true);
-    emit('update:showScavExtracts', true);
-    return;
-  }
-  emit('update:showScavExtracts', !props.showScavExtracts);
-}
+function scheduleIdlePrefetch() {
+  const queue = TARKOV_MAPS
+    .map((m) => m.svgPath)
+    .filter((path) => path !== props.mapConfig.svgPath && !svgCache.has(path));
+  if (!queue.length) return;
 
-function handleDocumentPointerDown(event: PointerEvent) {
-  if (!displayMenuOpen.value) return;
-  const target = event.target as Node | null;
-  if (displayDockRef.value && target && !displayDockRef.value.contains(target)) {
-    displayMenuOpen.value = false;
-  }
-}
+  const scheduleNext = () => {
+    if (prefetchCancelled || !queue.length) return;
+    const nextPath = queue.shift()!;
+    const run = () => {
+      if (prefetchCancelled) return;
+      if (!svgCache.has(nextPath)) {
+        void fetchSvgWithRetry(nextPath, 1).catch(() => {});
+      }
+      scheduleNext();
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      prefetchTimer = window.setTimeout(() => {
+        if (!prefetchCancelled) w.requestIdleCallback!(run, { timeout: 2000 });
+      }, 600);
+    } else {
+      prefetchTimer = window.setTimeout(run, 1000);
+    }
+  };
 
-function handleDocumentKeyDown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && displayMenuOpen.value) {
-    displayMenuOpen.value = false;
-  }
+  prefetchTimer = window.setTimeout(scheduleNext, 1800);
 }
 
 onMounted(() => {
@@ -524,13 +530,15 @@ onMounted(() => {
     });
     stageRef.value.addEventListener('panzoomchange', handlePanzoomChange);
   }
-  document.addEventListener('pointerdown', handleDocumentPointerDown);
-  document.addEventListener('keydown', handleDocumentKeyDown);
+  scheduleIdlePrefetch();
 });
 
 onUnmounted(() => {
-  document.removeEventListener('pointerdown', handleDocumentPointerDown);
-  document.removeEventListener('keydown', handleDocumentKeyDown);
+  prefetchCancelled = true;
+  if (prefetchTimer !== null) {
+    clearTimeout(prefetchTimer);
+    prefetchTimer = null;
+  }
   stageRef.value?.removeEventListener('panzoomchange', handlePanzoomChange);
   pz?.destroy();
   pz = null;
@@ -738,113 +746,20 @@ defineExpose({
       </button>
     </div>
 
-    <!-- 右下角合并栏：撤离/转移图例 + 展开式显示开关 -->
-    <div ref="displayDockRef" class="display-dock" @pointerdown.stop @wheel.stop>
-      <Transition name="display-pop">
-        <div v-if="displayMenuOpen" class="display-popover" role="dialog" aria-label="显示选项">
-          <div class="display-popover-header">
-            <span>显示选项</span>
-          </div>
-
-          <div class="display-popover-item">
-            <span class="display-popover-label" :class="{ 'is-on': showPoints }">撤离 / 转移</span>
-            <el-switch
-              :model-value="showPoints"
-              size="small"
-              @update:model-value="emit('update:showPoints', Boolean($event))"
-            />
-          </div>
-
-          <div class="display-popover-item">
-            <span class="display-popover-label" :class="{ 'is-on': showLabels }">地区名</span>
-            <el-switch
-              :model-value="showLabels"
-              size="small"
-              @update:model-value="emit('update:showLabels', Boolean($event))"
-            />
-          </div>
-
-          <div class="display-popover-item">
-            <span class="display-popover-label" :class="{ 'is-on': autoCenter }">居中跟随</span>
-            <el-switch
-              :model-value="autoCenter"
-              size="small"
-              @update:model-value="emit('update:autoCenter', Boolean($event))"
-            />
-          </div>
-        </div>
-      </Transition>
-
-      <div class="display-dock-bar">
-        <button
-          type="button"
-          class="legend-item legend-toggle"
-          :class="{ 'is-active is-pmc': showPoints && showPmcExtracts, 'is-off': !showPoints || !showPmcExtracts }"
-          :aria-pressed="showPoints && showPmcExtracts"
-          title="点击切换显示 PMC 撤离点"
-          @click="togglePmcFilter"
-        >
-          <i class="dot dot-pmc" />PMC
-        </button>
-        <button
-          type="button"
-          class="legend-item legend-toggle"
-          :class="{ 'is-active is-scav': showPoints && showScavExtracts, 'is-off': !showPoints || !showScavExtracts }"
-          :aria-pressed="showPoints && showScavExtracts"
-          title="点击切换显示 Scav 撤离点"
-          @click="toggleScavFilter"
-        >
-          <i class="dot dot-scav" />SCAV
-        </button>
-        <span
-          class="legend-item legend-static"
-          :class="{ 'is-off': !showPoints || (!showPmcExtracts && !showScavExtracts) }"
-          title="通用撤离点在开启 PMC 或 SCAV 时自动显示"
-        >
-          <i class="dot dot-shared" />通用
-        </span>
-        <span
-          class="legend-item legend-static"
-          :class="{ 'is-off': !showPoints }"
-          title="转移点随「撤离 / 转移」开关显示"
-        >
-          <i class="diamond" />转移
-        </span>
-
-        <span class="dock-divider" aria-hidden="true" />
-
-        <button
-          type="button"
-          class="dock-more-btn"
-          :class="{ 'is-open': displayMenuOpen }"
-          :aria-expanded="displayMenuOpen"
-          aria-label="更多显示选项"
-          title="更多显示选项"
-          @click="displayMenuOpen = !displayMenuOpen"
-        >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            aria-hidden="true"
-          >
-            <line x1="4" y1="21" x2="4" y2="14" />
-            <line x1="4" y1="10" x2="4" y2="3" />
-            <line x1="12" y1="21" x2="12" y2="12" />
-            <line x1="12" y1="8" x2="12" y2="3" />
-            <line x1="20" y1="21" x2="20" y2="16" />
-            <line x1="20" y1="12" x2="20" y2="3" />
-            <line x1="1" y1="14" x2="7" y2="14" />
-            <line x1="9" y1="8" x2="15" y2="8" />
-            <line x1="17" y1="16" x2="23" y2="16" />
-          </svg>
-        </button>
-      </div>
-    </div>
+    <DisplayDock
+      :auto-center="autoCenter"
+      :show-labels="showLabels"
+      :show-points="showPoints"
+      :show-pmc-extracts="showPmcExtracts"
+      :show-scav-extracts="showScavExtracts"
+      :show-transits="showTransits"
+      @update:auto-center="emit('update:autoCenter', $event)"
+      @update:show-labels="emit('update:showLabels', $event)"
+      @update:show-points="emit('update:showPoints', $event)"
+      @update:show-pmc-extracts="emit('update:showPmcExtracts', $event)"
+      @update:show-scav-extracts="emit('update:showScavExtracts', $event)"
+      @update:show-transits="emit('update:showTransits', $event)"
+    />
   </div>
 </template>
 
@@ -1031,198 +946,6 @@ defineExpose({
   box-shadow: 0 0 6px var(--tarkov-gold);
 }
 
-.display-dock {
-  position: absolute;
-  right: 16px;
-  bottom: 16px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-  z-index: 15;
-  pointer-events: auto;
-}
-
-.display-popover {
-  width: 204px;
-  padding: 10px 10px 8px;
-  border-radius: 10px;
-  background: rgba(24, 27, 34, 0.96);
-  border: 1px solid var(--tarkov-border);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(12px);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.display-popover-header {
-  padding: 0 4px 6px;
-  margin-bottom: 2px;
-  border-bottom: 1px solid var(--tarkov-border);
-  font-size: 12px;
-  color: var(--tarkov-text-muted);
-}
-
-.display-popover-item {
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 6px;
-  border-radius: var(--tarkov-radius);
-  transition: background-color 0.15s ease;
-}
-
-.display-popover-item:hover {
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.display-popover-label {
-  font-size: 12px;
-  color: var(--tarkov-text-muted);
-}
-
-.display-popover-label.is-on {
-  color: var(--tarkov-text-primary);
-}
-
-.display-pop-enter-active,
-.display-pop-leave-active {
-  transition: opacity 0.15s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.display-pop-enter-from,
-.display-pop-leave-to {
-  opacity: 0;
-  transform: translateY(6px) scale(0.97);
-}
-
-.display-dock-bar {
-  height: 34px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 5px 0 6px;
-  border-radius: 999px;
-  background: rgba(24, 27, 34, 0.9);
-  border: 1px solid var(--tarkov-border);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
-  backdrop-filter: blur(10px);
-  font-size: 12px;
-  color: var(--tarkov-text-muted);
-}
-
-.legend-item {
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 8px;
-  border-radius: 999px;
-  white-space: nowrap;
-  transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease;
-}
-
-.legend-static {
-  padding: 0 6px;
-  color: var(--tarkov-text-primary);
-}
-
-.legend-toggle {
-  appearance: none;
-  background: transparent;
-  border: none;
-  font: inherit;
-  font-weight: 500;
-  color: var(--tarkov-text-primary);
-  cursor: pointer;
-}
-
-.legend-toggle:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.legend-toggle.is-active.is-pmc {
-  background: rgba(34, 197, 94, 0.14);
-  color: #4ade80;
-}
-
-.legend-toggle.is-active.is-scav {
-  background: rgba(245, 158, 11, 0.14);
-  color: #fbbf24;
-}
-
-.legend-item.is-off {
-  opacity: 0.4;
-  color: var(--tarkov-text-muted);
-}
-
-.legend-toggle.is-off {
-  text-decoration: line-through;
-}
-
-.dock-divider {
-  width: 1px;
-  height: 14px;
-  margin: 0 2px;
-  background: var(--tarkov-border);
-  flex-shrink: 0;
-}
-
-.dock-more-btn {
-  width: 24px;
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--tarkov-text-muted);
-  cursor: pointer;
-  transition: color 0.15s ease, background-color 0.15s ease;
-}
-
-.dock-more-btn:hover {
-  color: var(--tarkov-text-primary);
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.dock-more-btn.is-open {
-  color: var(--tarkov-gold);
-  background: var(--tarkov-gold-soft);
-}
-
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  display: inline-block;
-  flex-shrink: 0;
-}
-
-.dot-pmc {
-  background-color: #22c55e;
-}
-
-.dot-scav {
-  background-color: #f59e0b;
-}
-
-.dot-shared {
-  background-color: #38bdf8;
-}
-
-.diamond {
-  width: 7px;
-  height: 7px;
-  background-color: #c084fc;
-  transform: rotate(45deg);
-  display: inline-block;
-  flex-shrink: 0;
-}
-
 .player-pulse {
   fill: none;
   stroke: var(--tarkov-gold);
@@ -1275,6 +998,24 @@ defineExpose({
 
 .layer-switcher.is-shifted {
   left: calc(clamp(296px, 25vw, 326px) + 24px);
+}
+
+/* 窄窗口下任务栏展开时，把楼层栏上移避让右下角显示栏 */
+@media (max-width: 1080px) {
+  .layer-switcher.is-shifted {
+    bottom: 58px;
+  }
+}
+
+@media (max-width: 720px) {
+  .layer-switcher {
+    left: 10px;
+    bottom: 10px;
+  }
+  .layer-switcher.is-shifted {
+    left: 10px;
+    bottom: 56px;
+  }
 }
 
 .layer-btn {

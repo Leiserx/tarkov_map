@@ -76,6 +76,7 @@ export interface ModeQuestProgress {
   manualUncompleted: string[];
   dismissedInferred: string[];
   seasonId?: string | null;
+  lastScannedAt?: number;
 }
 
 export interface QuestProgressStore {
@@ -84,6 +85,14 @@ export interface QuestProgressStore {
   seasonStartSec: number;
   modes: Record<QuestProgressMode, ModeQuestProgress>;
   lastScannedAt: number;
+}
+
+export interface ScanQuestLogsResult {
+  store: QuestProgressStore;
+  mode: string;
+  scannedFiles: number;
+  skippedFiles: number;
+  parsedEvents: number;
 }
 
 export interface SeasonAndPrereqsPayload {

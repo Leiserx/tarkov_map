@@ -52,3 +52,38 @@ body,
   font-family: 'JetBrains Mono', 'Cascadia Code', 'Consolas', monospace;
   font-variant-numeric: tabular-nums;
 }
+
+/* 统一弹窗壳样式，使用全局规则覆盖 Element Plus teleport 与默认内边距 */
+.el-dialog.settings-dialog,
+.el-dialog.gamma-dialog {
+  --el-dialog-padding-primary: 0px;
+  --el-dialog-bg-color: #15181e;
+  padding: 0;
+  background-color: #15181e;
+  border: 1px solid #262b36;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62);
+}
+
+.el-dialog.settings-dialog .el-dialog__header,
+.el-dialog.gamma-dialog .el-dialog__header {
+  padding: 13px 18px;
+  margin: 0;
+  background-color: #181b22;
+  border-bottom: 1px solid #262b36;
+}
+
+.el-dialog.settings-dialog .el-dialog__headerbtn,
+.el-dialog.gamma-dialog .el-dialog__headerbtn {
+  top: 0;
+  right: 4px;
+  width: 44px;
+  height: 44px;
+}
+
+.el-dialog.settings-dialog .el-dialog__body,
+.el-dialog.gamma-dialog .el-dialog__body {
+  padding: 0;
+  background-color: #15181e;
+}

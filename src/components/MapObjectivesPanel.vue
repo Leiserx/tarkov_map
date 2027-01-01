@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { readStorageBool, readStorageJson, writeStorageBool, writeStorageJson } from '@/utils/storage';
 import type {
   InferredQuestItem,
   MapObjectiveEntry,
@@ -30,19 +31,10 @@ const emit = defineEmits<{
   dismissInferred: [taskIds: string[]];
 }>();
 
-const hideCompletedKey = 'tkfmap.objectives.hideCompleted';
-const hideCompleted = ref(true);
-try {
-  hideCompleted.value = localStorage.getItem(hideCompletedKey) !== 'false';
-} catch {
-  // Keep default.
-}
+const hideCompletedKey = 'objectives.hideCompleted';
+const hideCompleted = ref(readStorageBool(hideCompletedKey, true));
 watch(hideCompleted, (val) => {
-  try {
-    localStorage.setItem(hideCompletedKey, String(val));
-  } catch {
-    // Ignore storage error.
-  }
+  writeStorageBool(hideCompletedKey, val);
   emit('select', getEffectiveVisibleLocations(), null);
 });
 const inferredOpen = ref(false);
@@ -87,28 +79,23 @@ let isRestoring = false;
 
 function persistState() {
   if (isRestoring) return;
-  try {
-    const selectedObj: Record<string, string[]> = {};
-    for (const [entryId, locs] of selected.value.entries()) {
-      selectedObj[entryId] = locs.map((l) => l.id);
-    }
-    const payload: SavedPanelState = {
-      selected: selectedObj,
-      closedGroups: [...closedGroups.value],
-      onlySelected: onlySelected.value,
-    };
-    localStorage.setItem(storageKey.value, JSON.stringify(payload));
-  } catch {
-    // Keep the state for the current session when storage is unavailable.
+  const selectedObj: Record<string, string[]> = {};
+  for (const [entryId, locs] of selected.value.entries()) {
+    selectedObj[entryId] = locs.map((l) => l.id);
   }
+  const payload: SavedPanelState = {
+    selected: selectedObj,
+    closedGroups: [...closedGroups.value],
+    onlySelected: onlySelected.value,
+  };
+  writeStorageJson(storageKey.value, payload);
 }
 
 function restoreState() {
   isRestoring = true;
   try {
-    const raw = localStorage.getItem(storageKey.value);
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as Partial<SavedPanelState>;
+    const parsed = readStorageJson<Partial<SavedPanelState>>(storageKey.value);
+    if (!parsed) return;
     if (Array.isArray(parsed.closedGroups)) {
       closedGroups.value = new Set(parsed.closedGroups.filter((g) => typeof g === 'string'));
     }
