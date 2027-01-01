@@ -36,13 +36,31 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build and publish Tauri Release
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build standalone executable
+        run: npm run tauri build -- --no-bundle
+
+      - name: Prepare release asset
+        id: meta
+        shell: pwsh
+        run: |
+          $ref = '${{ github.ref_name }}'
+          $version = $ref -replace '^v', ''
+          $tag = $ref
+          if (-not $version -or $ref -eq 'main' -or $ref -eq 'master') {
+            $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+            $tag = $version
+          }
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          Copy-Item 'src-tauri/target/release/tkfmap.exe' "release-assets/TarkovMap_${version}_x64.exe" -Force
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: TarkovMap v__VERSION__
-          generateReleaseNotes: true
-          releaseDraft: false
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: TarkovMap v${{ steps.meta.outputs.version }}
+          files: release-assets/*.exe
+          generate_release_notes: true
+          draft: false
           prerelease: false
