@@ -1,0 +1,1781 @@
+{
+  "streets-of-tarkov": {
+    "extracts": [
+      {
+        "name": "倒塌的吊车",
+        "faction": "pmc",
+        "position": [
+          216.12,
+          272.7
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "坠机现场",
+        "faction": "pmc",
+        "position": [
+          312.74,
+          405.96
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "受损的房屋",
+        "faction": "pmc",
+        "position": [
+          -245.41,
+          344.82
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Cardinal公寓停车场",
+        "faction": "scav",
+        "position": [
+          104.84,
+          -161.17
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "墓穴入口",
+        "faction": "scav",
+        "position": [
+          -249.01,
+          243.8
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Pinewood地下室（合作撤离点）",
+        "faction": "shared",
+        "position": [
+          -114.28,
+          64.88
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Klimov 商场撤离点",
+        "faction": "scav",
+        "position": [
+          -163.82,
+          -5.66
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "升降梯",
+        "faction": "pmc",
+        "position": [
+          -44.74,
+          -72.15
+        ],
+        "layerId": "Second_Floor"
+      },
+      {
+        "name": "Klimov 大街（信号弹）",
+        "faction": "pmc",
+        "position": [
+          -263.41,
+          43.19
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Kamchatskaya大街拱门",
+        "faction": "scav",
+        "position": [
+          259.57,
+          48.72
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "污水河",
+        "faction": "shared",
+        "position": [
+          -267.04,
+          219.48
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "通风管道",
+        "faction": "scav",
+        "position": [
+          -124.13,
+          423.93
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "UN 展览馆检查站",
+        "faction": "pmc",
+        "position": [
+          213.12,
+          -104.96
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "走私者地下室入口",
+        "faction": "pmc",
+        "position": [
+          75.99,
+          50.01
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Scav检查站",
+        "faction": "pmc",
+        "position": [
+          211.34,
+          82.31
+        ],
+        "layerId": "Underground_Level"
+      },
+      {
+        "name": "UN Primorsky 大道载具撤离点",
+        "faction": "pmc",
+        "position": [
+          -2.19,
+          461.23
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "下水道",
+        "faction": "scav",
+        "position": [
+          276.11,
+          345.39
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "地下室入口",
+        "faction": "scav",
+        "position": [
+          -249.01,
+          243.8
+        ],
+        "layerId": "Ground_Level"
+      }
+    ],
+    "transits": [
+      {
+        "description": "前往中心区",
+        "position": [
+          -258.04,
+          104.69
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往立交桥",
+        "position": [
+          290.55,
+          501.98
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往实验室",
+        "position": [
+          209.52,
+          82.4
+        ],
+        "layerId": "Underground_Level"
+      }
+    ]
+  },
+  "ground-zero": {
+    "extracts": [
+      {
+        "name": "Nakatani地下室楼梯",
+        "faction": "shared",
+        "position": [
+          -16.12,
+          335.06
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Scav检查站（合作撤离点）",
+        "faction": "shared",
+        "position": [
+          25.22,
+          -79.54
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Tartowers销售办公室",
+        "faction": "pmc",
+        "position": [
+          190.8,
+          133.39
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Mira 大道（信号弹）",
+        "faction": "pmc",
+        "position": [
+          218.23,
+          -38.51
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "EMERCOM 检查站",
+        "faction": "shared",
+        "position": [
+          151.63,
+          -97.46
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "UN 警方封锁线（载具撤离点）",
+        "faction": "pmc",
+        "position": [
+          -19.51,
+          114.94
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "冻肉卡车舱盖",
+        "faction": "shared",
+        "position": [
+          60.04,
+          109
+        ],
+        "layerId": "Underground_Level"
+      }
+    ],
+    "transits": [
+      {
+        "description": "前往塔科夫街区",
+        "position": [
+          229.6,
+          65.36
+        ],
+        "layerId": "Ground_Level"
+      }
+    ]
+  },
+  "ground-zero-21": {
+    "extracts": [
+      {
+        "name": "警方封锁线（载具撤离点）",
+        "faction": "shared",
+        "position": [
+          -19.5134068,
+          114.942139
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "EMERCOM 检查站",
+        "faction": "shared",
+        "position": [
+          151.625,
+          -97.45658
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Scav检查站（合作撤离点）",
+        "faction": "shared",
+        "position": [
+          25.2195644,
+          -79.5413742
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Nakatani地下室楼梯",
+        "faction": "shared",
+        "position": [
+          -16.1249924,
+          335.063416
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Mira 大道（信号弹）",
+        "faction": "pmc",
+        "position": [
+          218.225,
+          -38.5065842
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Tartowers销售办公室",
+        "faction": "pmc",
+        "position": [
+          190.804,
+          133.388992
+        ],
+        "layerId": "Ground_Level"
+      }
+    ],
+    "transits": [
+      {
+        "description": "前往塔科夫街区",
+        "position": [
+          222.829117,
+          65.72
+        ],
+        "layerId": "Ground_Level"
+      }
+    ]
+  },
+  "customs": {
+    "extracts": [
+      {
+        "name": "老加油站",
+        "faction": "scav",
+        "position": [
+          310.71,
+          -174.95
+        ],
+        "layerId": "Underground_Level"
+      },
+      {
+        "name": "通往储备站的铁路",
+        "faction": "pmc",
+        "position": [
+          489.06,
+          221.39
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "UN 检查站",
+        "faction": "pmc",
+        "position": [
+          -336.33,
+          -86.39
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "行政区大门",
+        "faction": "scav",
+        "position": [
+          664.71,
+          -55.33
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "老路大门",
+        "faction": "scav",
+        "position": [
+          181.77,
+          214.01
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "RUAF路障",
+        "faction": "scav",
+        "position": [
+          -9.44,
+          -138.74
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "狙击手路障",
+        "faction": "scav",
+        "position": [
+          15.08,
+          126.29
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "工厂棚屋",
+        "faction": "scav",
+        "position": [
+          205.59,
+          3.31
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "十字路口",
+        "faction": "scav",
+        "position": [
+          -336.18,
+          -86.27
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "4号仓库",
+        "faction": "scav",
+        "position": [
+          341.57,
+          -25.85
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "地下室锅炉房（合作撤离）",
+        "faction": "shared",
+        "position": [
+          106.97,
+          -43.62
+        ],
+        "layerId": "Underground_Level"
+      },
+      {
+        "name": "铁路通道（信号弹）",
+        "faction": "pmc",
+        "position": [
+          140.63,
+          -322.83
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "通往储备站的铁路",
+        "faction": "scav",
+        "position": [
+          489.06,
+          221.39
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "通往港口的铁路",
+        "faction": "scav",
+        "position": [
+          -149.11,
+          46.68
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "医疗楼外大门",
+        "faction": "scav",
+        "position": [
+          62.26,
+          -174.48
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "ZB-1013",
+        "faction": "pmc",
+        "position": [
+          200.98,
+          -153.09
+        ],
+        "layerId": "Underground_Level"
+      },
+      {
+        "name": "ZB-1011",
+        "faction": "pmc",
+        "position": [
+          621.5,
+          -126.48
+        ],
+        "layerId": "Underground_Level"
+      },
+      {
+        "name": "通往塔科夫的铁路",
+        "faction": "scav",
+        "position": [
+          -153.36,
+          -217.71
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Scav检查站",
+        "faction": "scav",
+        "position": [
+          644.88,
+          126.87
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "拖车停车场",
+        "faction": "pmc",
+        "position": [
+          -316.05,
+          -233.13
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "石间小道",
+        "faction": "scav",
+        "position": [
+          539.39,
+          200.34
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "ZB-1011",
+        "faction": "scav",
+        "position": [
+          625.57,
+          -127.71
+        ],
+        "layerId": "Underground_Level"
+      },
+      {
+        "name": "UN 宿舍载具撤离点",
+        "faction": "pmc",
+        "position": [
+          181.08,
+          213.25
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "走私者的船",
+        "faction": "pmc",
+        "position": [
+          -41.51,
+          122.67
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "拖车停车场",
+        "faction": "scav",
+        "position": [
+          -315.79,
+          -231.76
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "走私者地堡 (ZB-1012)",
+        "faction": "pmc",
+        "position": [
+          462.47,
+          -112.25
+        ],
+        "layerId": "Underground_Level"
+      }
+    ],
+    "transits": [
+      {
+        "description": "前往储备站",
+        "position": [
+          650.64,
+          124.94
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往工厂",
+        "position": [
+          354.31,
+          -190.1
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往立交桥",
+        "position": [
+          -334.22,
+          -211.95
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往海岸线",
+        "position": [
+          20.94,
+          139.61
+        ],
+        "layerId": "Ground_Level"
+      }
+    ]
+  },
+  "factory": {
+    "extracts": [
+      {
+        "name": "医疗帐篷大门",
+        "faction": "pmc",
+        "position": [
+          -17.53,
+          -61.27
+        ],
+        "layerId": "Ground_Floor"
+      },
+      {
+        "name": "地下室",
+        "faction": "pmc",
+        "position": [
+          73.89,
+          -29.08
+        ],
+        "layerId": "Basement"
+      },
+      {
+        "name": "3号门",
+        "faction": "scav",
+        "position": [
+          58.71,
+          60.87
+        ],
+        "layerId": "Ground_Floor"
+      },
+      {
+        "name": "3号门",
+        "faction": "pmc",
+        "position": [
+          58.43,
+          63.3
+        ],
+        "layerId": "Second_Floor"
+      },
+      {
+        "name": "走私者小道",
+        "faction": "pmc",
+        "position": [
+          48.03,
+          -28.86
+        ],
+        "layerId": "Basement"
+      },
+      {
+        "name": "庭院大门",
+        "faction": "pmc",
+        "position": [
+          23.76,
+          68.94
+        ],
+        "layerId": "Ground_Floor"
+      },
+      {
+        "name": "监控地堡大门",
+        "faction": "scav",
+        "position": [
+          -15.72,
+          40.11
+        ],
+        "layerId": "Basement"
+      },
+      {
+        "name": "办公室窗户",
+        "faction": "scav",
+        "position": [
+          17.83,
+          39.89
+        ],
+        "layerId": "Third_Floor"
+      },
+      {
+        "name": "0号门",
+        "faction": "pmc",
+        "position": [
+          -63.67,
+          55.88
+        ],
+        "layerId": "Ground_Floor"
+      }
+    ],
+    "transits": [
+      {
+        "description": "前往森林",
+        "position": [
+          24.36,
+          60.22
+        ],
+        "layerId": "Ground_Floor"
+      },
+      {
+        "description": "前往海关",
+        "position": [
+          17.34,
+          -49.62
+        ],
+        "layerId": "Ground_Floor"
+      },
+      {
+        "description": "前往实验室",
+        "position": [
+          -27.01,
+          -42.75
+        ],
+        "layerId": "Basement"
+      }
+    ]
+  },
+  "night-factory": {
+    "extracts": [
+      {
+        "name": "地下室",
+        "faction": "pmc",
+        "position": [
+          73.89422,
+          -29.0818882
+        ],
+        "layerId": "Basement"
+      },
+      {
+        "name": "3号门",
+        "faction": "pmc",
+        "position": [
+          58.709,
+          60.86811
+        ],
+        "layerId": "Ground_Floor"
+      },
+      {
+        "name": "3号门",
+        "faction": "pmc",
+        "position": [
+          58.43222,
+          63.29811
+        ],
+        "layerId": "Second_Floor"
+      },
+      {
+        "name": "监控地堡大门",
+        "faction": "scav",
+        "position": [
+          -15.71578,
+          40.1081123
+        ],
+        "layerId": "Basement"
+      },
+      {
+        "name": "办公室窗户",
+        "faction": "scav",
+        "position": [
+          17.8332214,
+          39.8851128
+        ],
+        "layerId": "Third_Floor"
+      },
+      {
+        "name": "0号门",
+        "faction": "pmc",
+        "position": [
+          -63.66578,
+          55.8781128
+        ],
+        "layerId": "Ground_Floor"
+      },
+      {
+        "name": "医疗帐篷大门",
+        "faction": "pmc",
+        "position": [
+          -17.5257778,
+          -61.27189
+        ],
+        "layerId": "Ground_Floor"
+      },
+      {
+        "name": "庭院大门",
+        "faction": "pmc",
+        "position": [
+          23.7642212,
+          68.93811
+        ],
+        "layerId": "Ground_Floor"
+      },
+      {
+        "name": "走私者小道",
+        "faction": "pmc",
+        "position": [
+          48.026,
+          -28.8580017
+        ],
+        "layerId": "Basement"
+      }
+    ],
+    "transits": [
+      {
+        "description": "前往森林",
+        "position": [
+          23.7,
+          61.61
+        ],
+        "layerId": "Ground_Floor"
+      },
+      {
+        "description": "前往海关",
+        "position": [
+          18.51,
+          -48.33
+        ],
+        "layerId": "Ground_Floor"
+      },
+      {
+        "description": "前往实验室",
+        "position": [
+          -26.539,
+          -42.013
+        ],
+        "layerId": "Basement"
+      }
+    ]
+  },
+  "interchange": {
+    "extracts": [
+      {
+        "name": "铁路撤离点",
+        "faction": "scav",
+        "position": [
+          474.57,
+          -433.74
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "安全屋撤离点",
+        "faction": "pmc",
+        "position": [
+          -47.73,
+          44.06
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "铁路撤离点",
+        "faction": "pmc",
+        "position": [
+          474.82,
+          -433.99
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Power plant transformer",
+        "faction": "scav",
+        "position": [
+          -292.9,
+          -291
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "UN 检查站",
+        "faction": "pmc",
+        "position": [
+          -321.56,
+          266.74
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "铁路出口",
+        "faction": "pmc",
+        "position": [
+          457.2,
+          386.1
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Scav 营地（合作撤离点）",
+        "faction": "shared",
+        "position": [
+          -97.48,
+          -73.09
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "河畔之路（信号弹）",
+        "faction": "pmc",
+        "position": [
+          613.9,
+          71.3
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "EMERCOM 检查站",
+        "faction": "scav",
+        "position": [
+          -321.56,
+          266.74
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "路边管道",
+        "faction": "shared",
+        "position": [
+          -52.83,
+          -417.03
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "UN 发电站载具撤离点",
+        "faction": "pmc",
+        "position": [
+          -302.89,
+          -367.73
+        ],
+        "layerId": "Ground_Level"
+      }
+    ],
+    "transits": [
+      {
+        "description": "前往海关",
+        "position": [
+          280.26,
+          435.08
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往塔科夫街区",
+        "position": [
+          271.85,
+          -453.65
+        ],
+        "layerId": "Ground_Level"
+      }
+    ]
+  },
+  "the-lab": {
+    "extracts": [
+      {
+        "name": "库房大门",
+        "faction": "pmc",
+        "position": [
+          -170.49,
+          -218.87
+        ],
+        "layerId": "First_Level"
+      },
+      {
+        "name": "医疗区电梯",
+        "faction": "shared",
+        "position": [
+          -112.3,
+          -344.04
+        ],
+        "layerId": "Technical_Level"
+      },
+      {
+        "name": "通风管道",
+        "faction": "pmc",
+        "position": [
+          -145.06,
+          -396.83
+        ],
+        "layerId": "Technical_Level"
+      },
+      {
+        "name": "货运电梯",
+        "faction": "shared",
+        "position": [
+          -111.79,
+          -408.55
+        ],
+        "layerId": "Second_Level"
+      },
+      {
+        "name": "主电梯",
+        "faction": "shared",
+        "position": [
+          -282.69,
+          -334.73
+        ],
+        "layerId": "Technical_Level"
+      },
+      {
+        "name": "停车场大门",
+        "faction": "pmc",
+        "position": [
+          -231.46,
+          -457.77
+        ],
+        "layerId": "First_Level"
+      },
+      {
+        "name": "污水管道",
+        "faction": "pmc",
+        "position": [
+          -122.89,
+          -258.32
+        ],
+        "layerId": "Technical_Level"
+      }
+    ],
+    "transits": [
+      {
+        "description": "前往塔科夫街区",
+        "position": [
+          -170.14,
+          -420.56
+        ],
+        "layerId": "First_Level"
+      }
+    ]
+  },
+  "lighthouse": {
+    "extracts": [
+      {
+        "name": "装甲列车",
+        "faction": "shared",
+        "position": [
+          6.27,
+          -869.48
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "南部大路",
+        "faction": "pmc",
+        "position": [
+          -295.8,
+          420.6
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "南部大路塌方处",
+        "faction": "scav",
+        "position": [
+          -281.3,
+          420.8
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "通往海岸线的路",
+        "faction": "scav",
+        "position": [
+          -364.4,
+          -121.4
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "山间小路",
+        "faction": "pmc",
+        "position": [
+          -188.51,
+          -64.49
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "湖边小径",
+        "faction": "pmc",
+        "position": [
+          -377.29,
+          -643.19
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "UN 北部检查站",
+        "faction": "pmc",
+        "position": [
+          114.67,
+          -989.46
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "浮动码头下方的藏身处",
+        "faction": "scav",
+        "position": [
+          133.07,
+          286.84
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "通往海岸线的路",
+        "faction": "shared",
+        "position": [
+          -364.4,
+          -121.4
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "洞穴Scav藏身处",
+        "faction": "scav",
+        "position": [
+          180.66,
+          -485.94
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "厂区大门",
+        "faction": "scav",
+        "position": [
+          -152.56,
+          -794.1
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "UN 通往储备站的路（载具撤离点）",
+        "faction": "pmc",
+        "position": [
+          -328.95,
+          -784.36
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "隧道（合作撤离点）",
+        "faction": "shared",
+        "position": [
+          -68.3,
+          318.11
+        ],
+        "layerId": "Ground_Level"
+      }
+    ],
+    "transits": [
+      {
+        "description": "前往海岸线",
+        "position": [
+          -338.35,
+          -165.53
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往储备站",
+        "position": [
+          -293.34,
+          -780.71
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往森林",
+        "position": [
+          110.59,
+          -962.8
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往破冰船",
+        "position": [
+          147.37,
+          -182.55
+        ],
+        "layerId": "Ground_Level"
+      }
+    ]
+  },
+  "reserve": {
+    "extracts": [
+      {
+        "name": "装甲列车",
+        "faction": "shared",
+        "position": [
+          140.83,
+          -146.25
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "加热管道",
+        "faction": "scav",
+        "position": [
+          -35.26,
+          -180.12
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "前往森林的路",
+        "faction": "pmc",
+        "position": [
+          36.53,
+          -221.56
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "山边围墙缺口",
+        "faction": "scav",
+        "position": [
+          -261.43,
+          48.52
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "峭壁斜坡",
+        "faction": "pmc",
+        "position": [
+          -9.24,
+          208.43
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "下水道检修孔",
+        "faction": "shared",
+        "position": [
+          40.18,
+          76.45
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "D-2",
+        "faction": "pmc",
+        "position": [
+          -121.48,
+          172.25
+        ],
+        "layerId": "Bunkers"
+      },
+      {
+        "name": "检查站围墙",
+        "faction": "scav",
+        "position": [
+          61.97,
+          134.31
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "地堡密闭门",
+        "faction": "shared",
+        "position": [
+          61.92,
+          -190.54
+        ],
+        "layerId": "Bunkers"
+      },
+      {
+        "name": "Scav之地（合作撤离点）",
+        "faction": "shared",
+        "position": [
+          -127.9,
+          -142.59
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "库房密闭门",
+        "faction": "scav",
+        "position": [
+          120.78,
+          -120.35
+        ],
+        "layerId": "Bunkers"
+      }
+    ],
+    "transits": [
+      {
+        "description": "前往海关",
+        "position": [
+          -195.85,
+          -115.66
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往森林",
+        "position": [
+          215.99,
+          -202.36
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往灯塔",
+        "position": [
+          238.75,
+          -124.28
+        ],
+        "layerId": "Ground_Level"
+      }
+    ]
+  },
+  "shoreline": {
+    "extracts": [
+      {
+        "name": "攀岩者之路",
+        "faction": "pmc",
+        "position": [
+          -214.3,
+          -361.8
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "行政楼地下室",
+        "faction": "scav",
+        "position": [
+          -256.87,
+          -149.78
+        ],
+        "layerId": "Underground_Level"
+      },
+      {
+        "name": "隧道",
+        "faction": "pmc",
+        "position": [
+          376.36,
+          319.25
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "岩石通道",
+        "faction": "pmc",
+        "position": [
+          -200.8,
+          -358.34
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "灯塔",
+        "faction": "scav",
+        "position": [
+          -458.15,
+          567.29
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "走私者之路（合作撤离点）",
+        "faction": "shared",
+        "position": [
+          -729.4,
+          -255.1
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Svetliy死胡同",
+        "faction": "scav",
+        "position": [
+          461.36,
+          120.6
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "通往灯塔的路",
+        "faction": "pmc",
+        "position": [
+          448.9,
+          -254.6
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "被毁的道路",
+        "faction": "scav",
+        "position": [
+          366.62,
+          332.51
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "临时指挥所",
+        "faction": "pmc",
+        "position": [
+          -855.85,
+          476.82
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "通往海关的路",
+        "faction": "scav",
+        "position": [
+          -859.05,
+          0.49
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "健身房东楼入口",
+        "faction": "scav",
+        "position": [
+          -296.95,
+          -100.89
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "UN 检查站",
+        "faction": "pmc",
+        "position": [
+          -859.05,
+          0.49
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "铁路桥",
+        "faction": "pmc",
+        "position": [
+          -1025.05,
+          297.65
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "毁坏的房屋围栏",
+        "faction": "scav",
+        "position": [
+          477.78,
+          -66.83
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "码头的船",
+        "faction": "pmc",
+        "position": [
+          -335.89,
+          564.14
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "山边地堡",
+        "faction": "pmc",
+        "position": [
+          -390.96,
+          -385.72
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "UN 通往北方的路（载具撤离点）",
+        "faction": "pmc",
+        "position": [
+          -543.13,
+          -378.59
+        ],
+        "layerId": "Ground_Level"
+      }
+    ],
+    "transits": [
+      {
+        "description": "前往灯塔",
+        "position": [
+          416.78,
+          -214.15
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往终点站",
+        "position": [
+          -965.56,
+          373.79
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往迷宫？",
+        "position": [
+          -195.13,
+          -82.93
+        ],
+        "layerId": "Underground_Level"
+      },
+      {
+        "description": "前往破冰船",
+        "position": [
+          -315.7,
+          525.71
+        ],
+        "layerId": "Ground_Level"
+      }
+    ]
+  },
+  "woods": {
+    "extracts": [
+      {
+        "name": "ZB-016",
+        "faction": "pmc",
+        "position": [
+          -389.16,
+          11.04
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "UN 南部路障",
+        "faction": "scav",
+        "position": [
+          -535.24,
+          287.05
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "旧火车站",
+        "faction": "scav",
+        "position": [
+          -517.93,
+          149.19
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Scav小屋",
+        "faction": "scav",
+        "position": [
+          413.69,
+          242.17
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "东部岩石",
+        "faction": "scav",
+        "position": [
+          -509.36,
+          -35.33
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "村庄浅滩",
+        "faction": "pmc",
+        "position": [
+          -60.67,
+          -764.79
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "山间仓库",
+        "faction": "scav",
+        "position": [
+          -210.33,
+          -213.5
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "输电通道（信号弹）",
+        "faction": "pmc",
+        "position": [
+          573.99,
+          -85.26
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "郊区",
+        "faction": "pmc",
+        "position": [
+          349.04,
+          358.58
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "UN 南部路障",
+        "faction": "pmc",
+        "position": [
+          -536.12,
+          286.77
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "Scav地堡",
+        "faction": "scav",
+        "position": [
+          220.43,
+          -705.8
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "RUAF路障",
+        "faction": "scav",
+        "position": [
+          -142.25,
+          422.4
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "郊区",
+        "faction": "scav",
+        "position": [
+          347.16,
+          360.07
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "RUAF大门",
+        "faction": "pmc",
+        "position": [
+          -142.5,
+          447.58
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "ZB-014",
+        "faction": "pmc",
+        "position": [
+          447.24,
+          57.46
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "亡者之所",
+        "faction": "scav",
+        "position": [
+          195.55,
+          259.21
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "废弃 UN 哨站",
+        "faction": "shared",
+        "position": [
+          -557.32,
+          -67.05
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "友谊之桥（合作撤离）",
+        "faction": "shared",
+        "position": [
+          93.17,
+          -843.98
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "那艘船",
+        "faction": "scav",
+        "position": [
+          176.64,
+          215.86
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "前往塔科夫的铁路桥",
+        "faction": "pmc",
+        "position": [
+          -730.43,
+          129.32
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "name": "UN 大桥载具撤离点",
+        "faction": "pmc",
+        "position": [
+          -485.33,
+          -504.06
+        ],
+        "layerId": "Ground_Level"
+      }
+    ],
+    "transits": [
+      {
+        "description": "前往工厂",
+        "position": [
+          -362.05,
+          361.18
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往储备站",
+        "position": [
+          254.29,
+          362.62
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往灯塔",
+        "position": [
+          496.04,
+          348.29
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往海关",
+        "position": [
+          -150.37,
+          403.41
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往末路",
+        "position": [
+          -268.23,
+          -411.44
+        ],
+        "layerId": "Ground_Level"
+      },
+      {
+        "description": "前往末路",
+        "position": [
+          -156.91,
+          -271.65
+        ],
+        "layerId": "Ground_Level"
+      }
+    ]
+  },
+  "labyrinth": {
+    "extracts": [
+      {
+        "name": "向上通路",
+        "faction": "pmc",
+        "position": [
+          -7.096533,
+          38.92212
+        ],
+        "layerId": "main"
+      },
+      {
+        "name": "阿里阿德涅之线",
+        "faction": "pmc",
+        "position": [
+          18.453121,
+          1.982186
+        ],
+        "layerId": "main"
+      }
+    ],
+    "transits": []
+  }
+}
