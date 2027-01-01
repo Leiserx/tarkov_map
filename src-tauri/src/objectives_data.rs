@@ -5,6 +5,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 
@@ -50,9 +51,54 @@ fn unescape_html(input: &str) -> String {
         .replace("&#x27;", "'")
 }
 
+fn html_tag_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"<[^>]+>").expect("html tag regex must compile"))
+}
+
+fn homepage_task_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?s)<a\s+href="/task/([a-f0-9]+)"[^>]*>.*?<span\s+class="task-type([^"]*)">([^<]*)</span>\s*<b>([^<]*)</b>\s*<small>([^<]*)</small>"#,
+        )
+        .expect("homepage task regex must compile")
+    })
+}
+
+fn style_tag_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?is)<style[^>]*>.*?</style>").expect("style regex must compile"))
+}
+
+fn script_tag_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?is)<script[^>]*>.*?</script>").expect("script regex must compile"))
+}
+
+fn li_tag_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?is)<li[^>]*>(.*?)</li>").expect("li regex must compile"))
+}
+
+fn idx_span_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r#"(?is)<span[^>]*task-objective-index[^>]*>.*?</span>"#)
+            .expect("idx span regex must compile")
+    })
+}
+
+fn icon_span_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r#"(?is)<span[^>]*task-team-shared-icon[^>]*>.*?</span>"#)
+            .expect("icon span regex must compile")
+    })
+}
+
 fn strip_tags(input: &str) -> String {
-    let re = Regex::new(r"<[^>]+>").unwrap();
-    let without = re.replace_all(input, " ");
+    let without = html_tag_re().replace_all(input, " ");
     unescape_html(&without)
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -69,15 +115,10 @@ pub fn parse_homepage_tasks(html: &str) -> Vec<HomepageTask> {
         .unwrap_or(section_start.len());
     let grid_html = &section_start[..section_end];
 
-    let item_re = Regex::new(
-        r#"(?s)<a\s+href="/task/([a-f0-9]+)"[^>]*>.*?<span\s+class="task-type([^"]*)">([^<]*)</span>\s*<b>([^<]*)</b>\s*<small>([^<]*)</small>"#,
-    )
-    .unwrap();
-
     let mut out = Vec::new();
     let mut seen = HashSet::new();
 
-    for caps in item_re.captures_iter(grid_html) {
+    for caps in homepage_task_re().captures_iter(grid_html) {
         let id = caps[1].trim().to_string();
         if !seen.insert(id.clone()) {
             continue;
@@ -126,10 +167,8 @@ pub fn parse_homepage_tasks(html: &str) -> Vec<HomepageTask> {
 }
 
 pub fn parse_task_objectives_from_html(html: &str) -> Vec<String> {
-    let style_re = Regex::new(r"(?is)<style[^>]*>.*?</style>").unwrap();
-    let script_re = Regex::new(r"(?is)<script[^>]*>.*?</script>").unwrap();
-    let no_style = style_re.replace_all(html, "");
-    let clean = script_re.replace_all(&no_style, "");
+    let no_style = style_tag_re().replace_all(html, "");
+    let clean = script_tag_re().replace_all(&no_style, "");
 
     let Some(idx) = clean.find("任务目标") else {
         return Vec::new();
@@ -144,16 +183,10 @@ pub fn parse_task_objectives_from_html(html: &str) -> Vec<String> {
     };
     let ul_html = &ul_rest[..ul_end];
 
-    let li_re = Regex::new(r"(?is)<li[^>]*>(.*?)</li>").unwrap();
-    let idx_span_re =
-        Regex::new(r#"(?is)<span[^>]*task-objective-index[^>]*>.*?</span>"#).unwrap();
-    let icon_span_re =
-        Regex::new(r#"(?is)<span[^>]*task-team-shared-icon[^>]*>.*?</span>"#).unwrap();
-
     let mut steps = Vec::new();
-    for caps in li_re.captures_iter(ul_html) {
-        let inner = idx_span_re.replace_all(&caps[1], "");
-        let inner = icon_span_re.replace_all(&inner, "");
+    for caps in li_tag_re().captures_iter(ul_html) {
+        let inner = idx_span_re().replace_all(&caps[1], "");
+        let inner = icon_span_re().replace_all(&inner, "");
         let text = strip_tags(&inner);
         if !text.is_empty() {
             steps.push(text);

@@ -2,7 +2,8 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -37,6 +38,8 @@ pub struct ModeQuestProgress {
     pub dismissed_inferred: BTreeSet<String>,
     #[serde(default)]
     pub season_id: Option<String>,
+    #[serde(default)]
+    pub last_scanned_at: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -76,6 +79,16 @@ pub struct SeasonAndPrereqsPayload {
     pub season_start_sec: u64,
     pub prereqs: BTreeMap<String, Vec<String>>,
     pub store: QuestProgressStore,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanQuestLogsResult {
+    pub store: QuestProgressStore,
+    pub mode: String,
+    pub scanned_files: usize,
+    pub skipped_files: usize,
+    pub parsed_events: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,16 +165,17 @@ fn template_id_regex() -> &'static Regex {
     })
 }
 
-/// 从 push-notifications 日志文本中解析任务事件（completed / accepted / failed）及时间戳 dt
-pub fn parse_push_notification_events(content: &str) -> Vec<QuestLogEvent> {
+/// 从 push-notifications 日志流式逐行解析任务事件（completed / accepted / failed）及时间戳 dt
+pub fn parse_push_notification_reader<R: BufRead>(reader: R) -> Result<Vec<QuestLogEvent>, std::io::Error> {
     let mut events = Vec::new();
     let mut last_dt: Option<u64> = None;
 
-    for line in content.lines() {
-        if let Some(caps) = dt_regex().captures(line) {
+    for line_res in reader.lines() {
+        let line = line_res?;
+        if let Some(caps) = dt_regex().captures(&line) {
             last_dt = caps.get(1).and_then(|m| m.as_str().parse::<u64>().ok());
         }
-        if let Some(caps) = template_id_regex().captures(line) {
+        if let Some(caps) = template_id_regex().captures(&line) {
             let task_id = caps[1].to_ascii_lowercase();
             let kind = match &caps[2] {
                 "successMessageText" => QuestEventKind::Completed,
@@ -176,7 +190,12 @@ pub fn parse_push_notification_events(content: &str) -> Vec<QuestLogEvent> {
         }
     }
 
-    events
+    Ok(events)
+}
+
+/// 从 push-notifications 日志文本中解析任务事件（completed / accepted / failed）及时间戳 dt
+pub fn parse_push_notification_events(content: &str) -> Vec<QuestLogEvent> {
+    parse_push_notification_reader(BufReader::new(content.as_bytes())).unwrap_or_default()
 }
 
 /// 根据同目录下 backend_*.log 的请求域名判断会话服别：pve / pvps / pvp
@@ -206,12 +225,21 @@ pub fn detect_session_mode_in_dir(session_dir: &Path) -> &'static str {
         if !lower.ends_with(".log") || !lower.contains("backend") {
             continue;
         }
-        if let Ok(content) = fs::read_to_string(&p) {
-            match detect_session_mode_from_backend(&content) {
-                "pve" => has_pve = true,
-                "pvps" => has_pvps = true,
-                _ => {}
+        if let Ok(file) = File::open(&p) {
+            let reader = BufReader::new(file);
+            for line in reader.lines().map_while(Result::ok) {
+                match detect_session_mode_from_backend(&line) {
+                    "pve" => {
+                        has_pve = true;
+                        break;
+                    }
+                    "pvps" => has_pvps = true,
+                    _ => {}
+                }
             }
+        }
+        if has_pve {
+            break;
         }
     }
     if has_pve {
@@ -318,7 +346,7 @@ pub fn scan_all_logs_into_store(
     app: &AppHandle,
     logs_dir: &str,
     target_mode: Option<&str>,
-) -> Result<QuestProgressStore, String> {
+) -> Result<ScanQuestLogsResult, String> {
     let dir = PathBuf::from(logs_dir.trim());
     if logs_dir.trim().is_empty() || !dir.is_dir() {
         return Err(format!("日志目录无效或不存在: {logs_dir}"));
@@ -327,6 +355,10 @@ pub fn scan_all_logs_into_store(
     let filter_mode = target_mode.map(normalize_progress_mode);
     let mut store = load_quest_progress(app);
     ensure_modes(&mut store);
+
+    let mut scanned_files = 0usize;
+    let mut skipped_files = 0usize;
+    let mut parsed_events = 0usize;
 
     let files = collect_push_notification_logs(&dir);
     for file_path in files {
@@ -339,18 +371,39 @@ pub fn scan_all_logs_into_store(
                 continue;
             }
         }
-        let Ok(content) = fs::read_to_string(&file_path) else {
+        let Ok(file) = File::open(&file_path) else {
+            skipped_files += 1;
             continue;
         };
-        let events = parse_push_notification_events(&content);
+        let Ok(events) = parse_push_notification_reader(BufReader::new(file)) else {
+            skipped_files += 1;
+            continue;
+        };
+        scanned_files += 1;
+        parsed_events += events.len();
         if !events.is_empty() {
             apply_events_to_store(&mut store, mode, &events);
         }
     }
 
-    store.last_scanned_at = now_unix_sec();
+    let ts = now_unix_sec();
+    store.last_scanned_at = ts;
+    if let Some(only) = filter_mode {
+        store.modes.entry(only.to_string()).or_default().last_scanned_at = ts;
+    } else {
+        for &m in PROGRESS_MODES {
+            store.modes.entry(m.to_string()).or_default().last_scanned_at = ts;
+        }
+    }
+
     save_quest_progress(app, &store)?;
-    Ok(store)
+    Ok(ScanQuestLogsResult {
+        store,
+        mode: filter_mode.unwrap_or("all").to_string(),
+        scanned_files,
+        skipped_files,
+        parsed_events,
+    })
 }
 
 fn parse_prereqs_from_tasks_json(payload: &Value) -> BTreeMap<String, Vec<String>> {

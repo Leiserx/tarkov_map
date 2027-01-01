@@ -31,7 +31,7 @@ use crate::p2p::P2pManager;
 use crate::quest_progress::{
     load_quest_progress, normalize_progress_mode, save_quest_progress,
     scan_all_logs_into_store, sync_season_and_prereqs as sync_season_impl, ModeQuestProgress,
-    QuestProgressStore, SeasonAndPrereqsPayload,
+    QuestProgressStore, ScanQuestLogsResult, SeasonAndPrereqsPayload,
 };
 use crate::server_client::{ServerClientManager, ServerConnectionStatus};
 use crate::types::{AppSettings, DetectedPaths, LanServerStatus, TeamRoomState, WatcherStatus};
@@ -263,14 +263,19 @@ fn get_quest_progress(app: AppHandle) -> QuestProgressStore {
 }
 
 #[tauri::command]
-fn scan_quest_logs(
+async fn scan_quest_logs(
     app: AppHandle,
     logs_dir: String,
     mode: Option<String>,
-) -> Result<QuestProgressStore, String> {
-    let store = scan_all_logs_into_store(&app, &logs_dir, mode.as_deref())?;
-    let _ = app.emit("quest-progress-updated", &store);
-    Ok(store)
+) -> Result<ScanQuestLogsResult, String> {
+    let handle = app.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        scan_all_logs_into_store(&handle, &logs_dir, mode.as_deref())
+    })
+    .await
+    .map_err(|e| format!("后台扫描任务失败: {e}"))??;
+    let _ = app.emit("quest-progress-updated", &res.store);
+    Ok(res)
 }
 
 #[tauri::command]
@@ -386,16 +391,21 @@ pub fn run() {
 
             if !initial_settings.logs_dir.trim().is_empty() {
                 let existing_progress = load_quest_progress(app.handle());
-                // 仅在用户已完成首次同步后，启动时才自动静默刷新历史日志
-                if existing_progress.last_scanned_at > 0 {
+                let active_mode = existing_progress.active_mode.clone();
+                let active_last_scanned = existing_progress
+                    .modes
+                    .get(&active_mode)
+                    .map(|m| m.last_scanned_at)
+                    .unwrap_or(0);
+                // 仅在当前模式已完成首次同步后，启动时才自动静默刷新该模式的历史日志
+                if active_last_scanned > 0 {
                     let handle = app.handle().clone();
                     let logs_dir = initial_settings.logs_dir.clone();
-                    let active_mode = existing_progress.active_mode.clone();
                     std::thread::spawn(move || {
-                        if let Ok(store) =
+                        if let Ok(res) =
                             scan_all_logs_into_store(&handle, &logs_dir, Some(&active_mode))
                         {
-                            let _ = handle.emit("quest-progress-updated", &store);
+                            let _ = handle.emit("quest-progress-updated", &res.store);
                         }
                     });
                 }
